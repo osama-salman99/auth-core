@@ -32,6 +32,8 @@ dependencies {
     api 'org.springframework.boot:spring-boot-starter-security'
 
     testImplementation 'org.springframework.boot:spring-boot-starter-test'
+    // For csrf() in the logout tests: logout is a POST, and the wall keeps CSRF on.
+    testImplementation 'org.springframework.security:spring-security-test'
     testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
 }
 

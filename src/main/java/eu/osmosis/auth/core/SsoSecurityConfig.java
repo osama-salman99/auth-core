@@ -14,7 +14,8 @@ import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.authentication.UsernamePasswordAuthenticationFilter;
 
 /**
- * The shared login wall. Single sign-on lives at auth.example.test — a service using this never
+ * The shared login wall. Single sign-on lives at {@code auth.<domain>} (auth.example.test for this
+ * fleet; see {@code osmosis.auth.domain}) — a service using this never
  * shows a login form or checks a password; it only validates the shared {@code osmosis_sso} cookie
  * and, when there isn't one, bounces the browser to the central login with a {@code ?next} back to
  * where it was going.
@@ -41,12 +42,21 @@ public class SsoSecurityConfig {
     };
 
     /**
-     * Where the central login lives. Overridable so a service can point at a different login, but
-     * note the value is the login *page* — the form is served at the root, and {@code ?next=} is
-     * appended to it. Pointing this at a path that only accepts POST (e.g. {@code .../login}) is
-     * what produces a 405 on the redirect, so the trailing form is normalised below.
+     * The domain every service lives under ({@code OSMOSIS_AUTH_DOMAIN}). The login cookie is shared
+     * by every host under it, and the central login is looked for at {@code https://auth.<domain>/}
+     * unless {@code osmosis.auth.url} names it outright. Unset, it is this fleet's own domain.
      */
-    @Value("${osmosis.auth.url:https://auth.example.test/}")
+    @Value("${osmosis.auth.domain:" + SsoCookie.DEFAULT_DOMAIN + "}")
+    private String domain;
+
+    /**
+     * Where the central login lives, when it is not at {@code https://auth.<domain>/} (a local setup,
+     * say, with the login on {@code http://localhost:8210/}). Note the value is the login *page* —
+     * the form is served at the root, and {@code ?next=} is appended to it. Pointing this at a path
+     * that only accepts POST (e.g. {@code .../login}) is what produces a 405 on the redirect, so the
+     * trailing form is normalised below.
+     */
+    @Value("${osmosis.auth.url:}")
     private String authUrl;
 
     // Comma-separated Ant patterns to leave OUTSIDE the wall. `crawler.security.public-paths` is the
@@ -106,7 +116,7 @@ public class SsoSecurityConfig {
      */
     private String normalizedAuthUrl() {
         String url = (authUrl == null || authUrl.isBlank())
-                ? "https://auth.example.test/" : authUrl.trim();
+                ? "https://auth." + SsoCookie.siteDomain(domain) + "/" : authUrl.trim();
         return url.endsWith("/") ? url : url + "/";
     }
 
@@ -116,8 +126,9 @@ public class SsoSecurityConfig {
         return all.toArray(String[]::new);
     }
 
-    private static String clearCookieHeader(HttpServletRequest req) {
-        String c = SsoCookie.NAME + "=; Domain=" + SsoCookie.DOMAIN
+    // Must name the same Domain the login set, or the browser keeps the cookie it is meant to drop.
+    private String clearCookieHeader(HttpServletRequest req) {
+        String c = SsoCookie.NAME + "=" + SsoCookie.domainAttribute(domain)
                 + "; Path=/; Max-Age=0; HttpOnly; SameSite=Lax";
         return req.isSecure() ? c + "; Secure" : c;
     }

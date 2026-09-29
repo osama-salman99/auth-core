@@ -48,9 +48,14 @@ already does for crawler-core.
 |---|---|---|
 | `osmosis.auth.public-paths` | *(empty)* | Comma-separated Ant patterns left **outside** the wall. `/**` makes the service fully public. |
 | `osmosis.auth.csrf-ignore-patterns` | *(empty)* | Patterns exempt from CSRF (machine endpoints). |
-| `osmosis.auth.url` | `https://auth.example.test/` | Where the central login lives. |
-| `osmosis.auth.username` | `osmosis` | Username the cookie is expected to carry. |
+| `osmosis.auth.domain` | `example.test` | The domain every service lives under. The login cookie is shared by every host under it, and the login is expected at `https://auth.<domain>/`. `localhost` or an IP address gets a cookie for that one host instead (browsers refuse anything else there), which every port on it still receives. |
+| `osmosis.auth.url` | `https://auth.<domain>/` | Where the central login lives, when it is not at the address above — e.g. `http://localhost:8210/` for a local setup. |
+| `osmosis.auth.username` | `osmosis` | The name a request with a valid cookie is signed in as. |
 | `SSO_SIGNING_KEY` | *(empty)* | HMAC key for the cookie. Unset ⇒ no cookie ever validates. |
+
+Every property can also be set as an environment variable: upper-case it and turn dots and dashes
+into underscores (`OSMOSIS_AUTH_DOMAIN`, `OSMOSIS_AUTH_URL`). Running the services under another
+domain takes only `OSMOSIS_AUTH_DOMAIN` plus the same `SSO_SIGNING_KEY` the login service uses.
 
 Always public regardless: `/error`, `/actuator/**`, `/app.css`, `/app.js`, `/version` and the
 favicons. `/actuator/**` must stay open — it is bound to a separate 127.0.0.1-only port, and the

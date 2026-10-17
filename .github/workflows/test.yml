@@ -1,0 +1,24 @@
+name: Test
+
+# The services build this library as a subproject but skip its tests, so this is the one place
+# they run: once per change here, not once per service release.
+on:
+  push:
+    branches: [master]
+  workflow_dispatch:
+
+jobs:
+  test:
+    runs-on: [self-hosted, vps]
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '25'
+
+      - name: Build and test
+        run: |
+          chmod +x ./gradlew
+          ./gradlew clean build --parallel

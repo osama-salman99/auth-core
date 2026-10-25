@@ -57,8 +57,8 @@ Every property can also be set as an environment variable: upper-case it and tur
 into underscores (`OSMOSIS_AUTH_DOMAIN`, `OSMOSIS_AUTH_URL`). Running the services under another
 domain takes only `OSMOSIS_AUTH_DOMAIN` plus the same `SSO_SIGNING_KEY` the login service uses.
 
-Always public regardless: `/error`, `/actuator/**`, `/app.css`, `/app.js`, `/version` and the
-favicons. `/actuator/**` must stay open — it is bound to a separate 127.0.0.1-only port, and the
+Always public regardless: `/error`, `/actuator/**`, `/app.css`, `/app.js`, `/version`, the
+favicons and `/brand.css` (the app's colour). `/actuator/**` must stay open — it is bound to a separate 127.0.0.1-only port, and the
 vps-health deployer polls `/actuator/health` to decide whether to roll a release back.
 
 **The old `crawler.security.public-paths` / `crawler.security.csrf-ignore-patterns` spellings still

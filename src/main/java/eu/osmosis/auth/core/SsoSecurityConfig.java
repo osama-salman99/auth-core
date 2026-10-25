@@ -28,8 +28,8 @@ import org.springframework.security.web.authentication.UsernamePasswordAuthentic
 public class SsoSecurityConfig {
 
     /**
-     * Only these stay public by default: Spring's error page, the shared static assets and the
-     * version endpoint. {@code /actuator/**} is the Spring Boot management endpoints — they live on
+     * Only these stay public by default: Spring's error page, the shared static assets (the app's
+     * icons and its colour among them) and the version endpoint. {@code /actuator/**} is the Spring Boot management endpoints — they live on
      * a separate 127.0.0.1-only port (never exposed via Caddy), and the vps-health deployer polls
      * /actuator/health to decide rollback, so they must NOT be walled (a walled 302 would make a
      * redirect-following health check see the login page as a healthy 200).
@@ -38,7 +38,8 @@ public class SsoSecurityConfig {
         "/error",
         "/actuator/**",
         "/app.css", "/app.js", "/version",
-        "/favicon.svg", "/favicon.png", "/favicon.ico", "/apple-touch-icon.png"
+        "/favicon.svg", "/favicon.png", "/favicon.ico", "/apple-touch-icon.png",
+        "/brand.css"   // the app's colour, read by the launcher like its favicon
     };
 
     /**

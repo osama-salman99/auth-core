@@ -44,4 +44,14 @@ public class SsoCookieAuthFilter extends OncePerRequestFilter {
         }
         chain.doFilter(req, res);
     }
+
+    /**
+     * A live stream or a delayed answer is finished on a second pass (the async dispatch), and the wall checks that
+     * pass too. Nothing carries the login over to it, so the cookie must be read again there; skipped, the pass looks
+     * signed out, a delayed answer goes to the login and every stream that ends logs an Access Denied.
+     */
+    @Override
+    protected boolean shouldNotFilterAsyncDispatch() {
+        return false;
+    }
 }

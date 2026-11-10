@@ -1,0 +1,212 @@
+package eu.osmosis.auth.core;
+
+import java.net.URI;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.time.Duration;
+import java.util.Collections;
+import java.util.HexFormat;
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
+import java.util.Map;
+import java.util.Set;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.TimeUnit;
+import java.util.function.LongSupplier;
+import java.util.regex.Pattern;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.json.JsonMapper;
+
+/**
+ * Asks osmosis-auth which privileges a signed-in guest holds ({@code GET /api/me} on the loopback-only
+ * listener, with only the {@code osmosis_sso} cookie forwarded). The owner never comes here: owner
+ * access is decided from the cookie alone, so it can never depend on this call.
+ *
+ * <p>Answers are cached per cookie (keyed by its SHA-256, never the cookie itself): a 200 or a 401 is
+ * reused for 15 seconds. When osmosis-auth cannot be reached, answers 5xx or is too slow, the last 200
+ * answer is reused for up to 5 minutes; with nothing to reuse the guest has no privileges. Nothing is
+ * kept past the cookie's own expiry, and the cache holds at most {@value #MAX_ENTRIES} cookies.
+ */
+public final class PrivilegeLookup {
+
+    public static final String DEFAULT_URL = "http://127.0.0.1:8209/api/me";
+    static final long FRESH_MILLIS = 15_000;
+    static final long STALE_LIMIT_MILLIS = 5 * 60_000;
+    static final int MAX_ENTRIES = 1000;
+    static final Duration CONNECT_TIMEOUT = Duration.ofMillis(500);
+    static final Duration TOTAL_TIMEOUT = Duration.ofMillis(1500);
+
+    /** The only shape a guest's privilege may have; {@code *} and anything odd is dropped. */
+    private static final Pattern HELD = Pattern.compile("[a-z0-9-]+:[a-z0-9-]+");
+
+    private static final Logger log = LoggerFactory.getLogger(PrivilegeLookup.class);
+    private static final JsonMapper JSON = JsonMapper.builder().build();
+
+    private final URI url;
+    private final LongSupplier clock;
+    private final HttpClient client;
+    private final Map<String, Entry> cache = new LinkedHashMap<>(64, 0.75f, true) {
+        @Override
+        protected boolean removeEldestEntry(Map.Entry<String, Entry> eldest) {
+            return size() > MAX_ENTRIES;
+        }
+    };
+    private final Map<String, CompletableFuture<Answer>> inFlight = new ConcurrentHashMap<>();
+
+    public PrivilegeLookup(String url) {
+        this(URI.create(url == null || url.isBlank() ? DEFAULT_URL : url.trim()), System::currentTimeMillis);
+    }
+
+    PrivilegeLookup(URI url, LongSupplier clock) {
+        this.url = url;
+        this.clock = clock;
+        this.client = HttpClient.newBuilder()
+                .version(HttpClient.Version.HTTP_1_1)
+                .connectTimeout(CONNECT_TIMEOUT)
+                .followRedirects(HttpClient.Redirect.NEVER)
+                .proxy(HttpClient.Builder.NO_PROXY)
+                .build();
+    }
+
+    /** One answer from osmosis-auth: a 200 (privileges as given) or a 401 (none). */
+    private record Answer(boolean ok200, Set<String> privileges) {}
+
+    private record Entry(Answer answer, long fetchedAt, long expiresAtMillis) {}
+
+    /**
+     * The privileges of the guest whose verified cookie this is. {@code user} is the name in the cookie;
+     * an answer about anyone else counts as no privileges. Never throws, never returns {@code *}.
+     */
+    public Set<String> privileges(String cookie, String user, long cookieExpEpochSeconds) {
+        long now = clock.getAsLong();
+        long expiresAt = cookieExpEpochSeconds * 1000;
+        if (cookie == null) return Set.of();
+        String key = sha256(cookie);
+        if (now >= expiresAt) {
+            synchronized (cache) {
+                cache.remove(key);
+            }
+            return Set.of();
+        }
+        Entry last;
+        synchronized (cache) {
+            last = cache.get(key);
+            if (last != null && now >= last.expiresAtMillis) {
+                cache.remove(key);
+                last = null;
+            }
+        }
+        if (last != null && now - last.fetchedAt < FRESH_MILLIS) return last.answer.privileges;
+
+        Answer fresh = fetchShared(key, cookie, user);
+        if (fresh != null) {
+            synchronized (cache) {
+                cache.values().removeIf(e -> now >= e.expiresAtMillis); // nothing outlives its cookie
+                cache.put(key, new Entry(fresh, now, expiresAt));
+            }
+            return fresh.privileges;
+        }
+        if (last != null && last.answer.ok200 && now - last.fetchedAt <= STALE_LIMIT_MILLIS) {
+            return last.answer.privileges;
+        }
+        return Set.of();
+    }
+
+    int cachedEntries() {
+        synchronized (cache) {
+            return cache.size();
+        }
+    }
+
+    // Requests for the same cookie that arrive together share one call (a page opening several streams).
+    private Answer fetchShared(String key, String cookie, String user) {
+        CompletableFuture<Answer> mine = new CompletableFuture<>();
+        CompletableFuture<Answer> running = inFlight.putIfAbsent(key, mine);
+        if (running != null) {
+            try {
+                return running.get(TOTAL_TIMEOUT.toMillis() + 100, TimeUnit.MILLISECONDS);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                return null;
+            } catch (Exception e) {
+                return null;
+            }
+        }
+        Answer answer = null;
+        try {
+            answer = fetch(cookie, user);
+        } finally {
+            inFlight.remove(key, mine);
+            mine.complete(answer);
+        }
+        return answer;
+    }
+
+    /** The answer, or {@code null} for anything that is not a usable 200 or 401 (the error case). */
+    private Answer fetch(String cookie, String user) {
+        HttpRequest request = HttpRequest.newBuilder(url)
+                .timeout(TOTAL_TIMEOUT)
+                .header("Cookie", SsoCookie.NAME + "=" + cookie)
+                .header("Accept", "application/json")
+                .GET()
+                .build();
+        CompletableFuture<HttpResponse<String>> call =
+                client.sendAsync(request, HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
+        HttpResponse<String> response;
+        try {
+            response = call.get(TOTAL_TIMEOUT.toMillis(), TimeUnit.MILLISECONDS);
+        } catch (InterruptedException e) {
+            call.cancel(true);
+            Thread.currentThread().interrupt();
+            return null;
+        } catch (Exception e) {
+            call.cancel(true);
+            // The exception names the URL at most; the cookie travels in a header and is never in it.
+            log.warn("Privilege lookup at {} failed ({}); falling back to the last answer if there is one",
+                    url, e.getClass().getSimpleName());
+            return null;
+        }
+        int status = response.statusCode();
+        if (status == 401) return new Answer(false, Set.of());
+        if (status != 200) {
+            log.warn("Privilege lookup at {} answered {}; falling back to the last answer if there is one",
+                    url, status);
+            return null;
+        }
+        try {
+            JsonNode body = JSON.readTree(response.body());
+            JsonNode named = body.path("user");
+            if (!named.isString() || !named.stringValue().equals(user)) {
+                log.warn("Privilege lookup answered for a different user than the cookie names; no privileges");
+                return new Answer(false, Set.of());
+            }
+            Set<String> held = new LinkedHashSet<>();
+            JsonNode list = body.path("privileges");
+            if (list.isArray()) {
+                for (int i = 0; i < list.size(); i++) {
+                    JsonNode p = list.get(i);
+                    if (p.isString() && HELD.matcher(p.stringValue()).matches()) held.add(p.stringValue());
+                }
+            }
+            return new Answer(true, Collections.unmodifiableSet(held));
+        } catch (RuntimeException e) {
+            log.warn("Privilege lookup at {} sent an answer that is not the expected JSON", url);
+            return null;
+        }
+    }
+
+    static String sha256(String value) {
+        try {
+            return HexFormat.of().formatHex(
+                    MessageDigest.getInstance("SHA-256").digest(value.getBytes(StandardCharsets.UTF_8)));
+        } catch (Exception e) {
+            throw new IllegalStateException("SHA-256 unavailable", e);
+        }
+    }
+}

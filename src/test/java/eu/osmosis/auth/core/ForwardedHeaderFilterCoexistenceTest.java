@@ -2,7 +2,7 @@ package eu.osmosis.auth.core;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-import eu.osmosis.auth.core.testapp.IsolatedTestApp;
+import eu.osmosis.auth.testapp.TestApp;
 import java.util.Map;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -20,12 +20,12 @@ import org.springframework.web.filter.ForwardedHeaderFilter;
  * unnoticed until they were bumped.
  *
  * <p>Loading the context under that property is the whole test: if the two ever collide again, this
- * fails the same way production would, in CI. It runs on {@link IsolatedTestApp} rather than the
- * scanned {@code TestApp}, because only an unscanned app reproduces the auto-configuration ordering
- * that causes the clash — on the scanned one this test passes against the broken code.
+ * fails the same way production would, in CI. {@link TestApp} sits outside the library's package
+ * because only an unscanned app reproduces the auto-configuration ordering that causes the clash — on
+ * a scanned one this test passes against the broken code.
  */
 @SpringBootTest(
-        classes = IsolatedTestApp.class,
+        classes = TestApp.class,
         webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,
         properties = "server.forward-headers-strategy=framework")
 class ForwardedHeaderFilterCoexistenceTest {

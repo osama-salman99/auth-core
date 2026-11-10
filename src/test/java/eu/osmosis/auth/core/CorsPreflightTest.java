@@ -4,6 +4,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import eu.osmosis.auth.testapp.TestApp;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -24,6 +25,7 @@ import org.springframework.web.bind.annotation.RestController;
 class CorsPreflightTest {
 
     @RestController
+    @RequiresPrivilege("test:view")
     static class Shared {
         @CrossOrigin(origins = "https://home.example.test", allowCredentials = "true")
         @PostMapping("/shared")

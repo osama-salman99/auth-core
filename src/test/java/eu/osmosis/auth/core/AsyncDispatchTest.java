@@ -2,6 +2,7 @@ package eu.osmosis.auth.core;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import eu.osmosis.auth.testapp.TestApp;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
@@ -33,6 +34,7 @@ class AsyncDispatchTest {
     static final String KEY = "async-dispatch-test-key";
 
     @RestController
+    @RequiresPrivilege("test:view")
     static class Async {
         @GetMapping("/stream")
         SseEmitter stream() {

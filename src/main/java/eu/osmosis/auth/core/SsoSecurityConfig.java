@@ -6,13 +6,19 @@ import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
+import java.util.Locale;
+import java.util.function.Supplier;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.context.ApplicationContext;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.security.config.Customizer;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.authentication.UsernamePasswordAuthenticationFilter;
+import org.springframework.core.annotation.AnnotationAwareOrderComparator;
+import org.springframework.web.servlet.HandlerMapping;
+import org.springframework.web.servlet.handler.MappedInterceptor;
 
 /**
  * The shared login wall. Single sign-on lives at {@code auth.<domain>} (auth.example.test for this
@@ -21,9 +27,12 @@ import org.springframework.security.web.authentication.UsernamePasswordAuthentic
  * and, when there isn't one, bounces the browser to the central login with a {@code ?next} back to
  * where it was going.
  *
- * <p><b>The wall is default-DENY.</b> Every path is behind the login unless it is in
- * {@link #PUBLIC_BASE} or is opted out via {@code osmosis.auth.public-paths}. A service that wants
- * to be fully public sets {@code osmosis.auth.public-paths: /**}.
+ * <p><b>The wall is default-DENY, and every endpoint says who may use it.</b> A controller method is
+ * decided by its own {@link RequiresPrivilege} or {@link PublicEndpoint} (one with neither is refused, and
+ * the service will not even start with one; see {@link EndpointGuard}). Everything else — static files,
+ * view controllers, the error page, URLs nothing answers — needs any privilege of this service
+ * ({@code <service>:*}) unless it is in {@link #PUBLIC_BASE} or {@code osmosis.auth.public-paths}.
+ * A public path never opens a controller method that asks for a privilege.
  */
 @Configuration
 public class SsoSecurityConfig {
@@ -76,29 +85,74 @@ public class SsoSecurityConfig {
     @Value("${osmosis.auth.username:${app.admin.username:osmosis}}")
     private String adminUsername;
 
+    /** This service's privilege prefix, e.g. {@code home-control}. Required: the service will not start without it. */
+    @Value("${osmosis.auth.service:}")
+    private String service;
+
+    /** Where a guest's privileges are asked for; the loopback listener in front of osmosis-auth by default. */
+    @Value("${osmosis.auth.lookup-url:}")
+    private String lookupUrl;
+
+    /** The name shown on the "no access" page; the service prefix in words when unset. */
+    @Value("${osmosis.auth.app-name:}")
+    private String appName;
+
     @Bean
-    SecurityFilterChain securityFilterChain(HttpSecurity http) throws Exception {
+    EndpointRules osmosisEndpointRules() {
+        List<String> all = new ArrayList<>(Arrays.asList(PUBLIC_BASE));
+        all.addAll(Arrays.asList(splitTrimmed(publicPaths)));
+        return new EndpointRules(service, all);
+    }
+
+    @Bean
+    PrivilegeLookup osmosisPrivilegeLookup() {
+        return new PrivilegeLookup(lookupUrl);
+    }
+
+    @Bean
+    AccessRecheck osmosisAccessRecheck() {
+        return new AccessRecheck();
+    }
+
+    @Bean
+    OsmosisMeController osmosisMeController(EndpointRules osmosisEndpointRules) {
+        return new OsmosisMeController(osmosisEndpointRules.service());
+    }
+
+    @Bean
+    EndpointGuard osmosisEndpointGuard(ApplicationContext context, EndpointRules osmosisEndpointRules) {
+        return new EndpointGuard(context, osmosisEndpointRules);
+    }
+
+    @Bean
+    MappedInterceptor osmosisEndpointInterceptor(EndpointRules osmosisEndpointRules) {
+        return new MappedInterceptor(null, new EndpointInterceptor(osmosisEndpointRules));
+    }
+
+    @Bean
+    SecurityFilterChain securityFilterChain(HttpSecurity http, EndpointRules osmosisEndpointRules,
+            PrivilegeLookup osmosisPrivilegeLookup, ApplicationContext context) throws Exception {
         String loginUrl = normalizedAuthUrl();
+        var decide = new EndpointAuthorizationManager(osmosisEndpointRules, handlerMappings(context));
 
         // An endpoint shared with another example.test site through @CrossOrigin: the browser's preflight
         // (an OPTIONS with no cookie) is answered here from that annotation, ahead of the login check,
         // or a shared POST could never be made. Endpoints without the annotation are untouched.
         http.cors(Customizer.withDefaults())
-                .authorizeHttpRequests(auth ->
-                        auth.requestMatchers(allPublicPaths()).permitAll().anyRequest().authenticated())
+                .authorizeHttpRequests(auth -> auth.anyRequest().access(decide))
                 // A valid shared osmosis_sso cookie authenticates the request (from a login on any
-                // admin surface, or one that survived a restart).
-                .addFilterBefore(new SsoCookieAuthFilter(ssoKey, adminUsername),
+                // surface, or one that survived a restart): the owner with every privilege, anyone
+                // else with what osmosis-auth says they hold.
+                .addFilterBefore(new SsoCookieAuthFilter(ssoKey, adminUsername, osmosisPrivilegeLookup),
                         UsernamePasswordAuthenticationFilter.class)
                 // No local login: send unauthenticated browsers to the central login, ?next back here.
-                .exceptionHandling(e -> e.authenticationEntryPoint((request, response, ex) -> {
-                    StringBuffer url = request.getRequestURL();
-                    if (request.getQueryString() != null) {
-                        url.append('?').append(request.getQueryString());
-                    }
-                    response.sendRedirect(loginUrl + "?next="
-                            + URLEncoder.encode(url.toString(), StandardCharsets.UTF_8));
-                }))
+                // Someone signed in but refused gets a 403 instead (the "no access" page when they hold
+                // nothing here at all), never the login, which would only send them back.
+                .exceptionHandling(e -> e
+                        .authenticationEntryPoint((request, response, ex) -> response.sendRedirect(loginUrl
+                                + "?next=" + URLEncoder.encode(currentUrl(request), StandardCharsets.UTF_8)))
+                        .accessDeniedHandler(new NoAccessHandler(osmosisEndpointRules.service(),
+                                displayName(osmosisEndpointRules.service()), loginUrl)))
                 .logout(logout -> logout
                         // Clear the shared cookie (global logout) and return to the central login.
                         .logoutSuccessUrl(loginUrl)
@@ -126,10 +180,43 @@ public class SsoSecurityConfig {
         return url.endsWith("/") ? url : url + "/";
     }
 
-    private String[] allPublicPaths() {
-        List<String> all = new ArrayList<>(Arrays.asList(PUBLIC_BASE));
-        all.addAll(Arrays.asList(splitTrimmed(publicPaths)));
-        return all.toArray(String[]::new);
+    /**
+     * The handler mappings the dispatcher uses, in its order: every HandlerMapping bean, sorted the way
+     * {@code DispatcherServlet} sorts them. Read on first use, when the context is complete.
+     */
+    private static Supplier<List<HandlerMapping>> handlerMappings(ApplicationContext context) {
+        return new Supplier<>() {
+            private volatile List<HandlerMapping> found;
+
+            @Override
+            public List<HandlerMapping> get() {
+                List<HandlerMapping> f = found;
+                if (f == null) {
+                    List<HandlerMapping> all = new ArrayList<>(context.getBeansOfType(HandlerMapping.class).values());
+                    AnnotationAwareOrderComparator.sort(all);
+                    found = f = List.copyOf(all);
+                }
+                return f;
+            }
+        };
+    }
+
+    /** The URL the browser asked for, query included, as seen through the proxy's forwarded headers. */
+    static String currentUrl(HttpServletRequest request) {
+        StringBuffer url = request.getRequestURL();
+        if (request.getQueryString() != null) url.append('?').append(request.getQueryString());
+        return url.toString();
+    }
+
+    private String displayName(String prefix) {
+        if (appName != null && !appName.isBlank()) return appName.trim();
+        StringBuilder b = new StringBuilder();
+        for (String word : prefix.split("-")) {
+            if (word.isEmpty()) continue;
+            if (!b.isEmpty()) b.append(' ');
+            b.append(word.substring(0, 1).toUpperCase(Locale.ROOT)).append(word.substring(1));
+        }
+        return b.toString();
     }
 
     // Must name the same Domain the login set, or the browser keeps the cookie it is meant to drop.

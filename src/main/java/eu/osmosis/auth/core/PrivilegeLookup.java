@@ -50,6 +50,7 @@ public final class PrivilegeLookup {
 
     private final URI url;
     private final LongSupplier clock;
+    private final Duration totalTimeout;
     private final HttpClient client;
     private final Map<String, Entry> cache = new LinkedHashMap<>(64, 0.75f, true) {
         @Override
@@ -60,15 +61,31 @@ public final class PrivilegeLookup {
     private final Map<String, CompletableFuture<Answer>> inFlight = new ConcurrentHashMap<>();
 
     public PrivilegeLookup(String url) {
-        this(URI.create(url == null || url.isBlank() ? DEFAULT_URL : url.trim()), System::currentTimeMillis);
+        this(url, TOTAL_TIMEOUT);
+    }
+
+    /**
+     * {@code timeout} is how long one call to osmosis-auth may take (1.5 s in production). Tests on a busy
+     * build server give it longer: a lookup that runs out of time means no privileges, and a slow JVM once
+     * failed a test that way (home-app, 2026-11-14).
+     */
+    public PrivilegeLookup(String url, Duration timeout) {
+        this(URI.create(url == null || url.isBlank() ? DEFAULT_URL : url.trim()), System::currentTimeMillis, timeout);
     }
 
     PrivilegeLookup(URI url, LongSupplier clock) {
+        this(url, clock, TOTAL_TIMEOUT);
+    }
+
+    PrivilegeLookup(URI url, LongSupplier clock, Duration timeout) {
         this.url = url;
         this.clock = clock;
+        this.totalTimeout = timeout == null || timeout.isNegative() || timeout.isZero() ? TOTAL_TIMEOUT : timeout;
+        // Connecting gets a third of the time, and never less than half a second.
+        Duration connect = this.totalTimeout.dividedBy(3);
         this.client = HttpClient.newBuilder()
                 .version(HttpClient.Version.HTTP_1_1)
-                .connectTimeout(CONNECT_TIMEOUT)
+                .connectTimeout(connect.compareTo(CONNECT_TIMEOUT) < 0 ? CONNECT_TIMEOUT : connect)
                 .followRedirects(HttpClient.Redirect.NEVER)
                 .proxy(HttpClient.Builder.NO_PROXY)
                 .build();
@@ -130,7 +147,7 @@ public final class PrivilegeLookup {
         CompletableFuture<Answer> running = inFlight.putIfAbsent(key, mine);
         if (running != null) {
             try {
-                return running.get(TOTAL_TIMEOUT.toMillis() + 100, TimeUnit.MILLISECONDS);
+                return running.get(totalTimeout.toMillis() + 100, TimeUnit.MILLISECONDS);
             } catch (InterruptedException e) {
                 Thread.currentThread().interrupt();
                 return null;
@@ -151,7 +168,7 @@ public final class PrivilegeLookup {
     /** The answer, or {@code null} for anything that is not a usable 200 or 401 (the error case). */
     private Answer fetch(String cookie, String user) {
         HttpRequest request = HttpRequest.newBuilder(url)
-                .timeout(TOTAL_TIMEOUT)
+                .timeout(totalTimeout)
                 .header("Cookie", SsoCookie.NAME + "=" + cookie)
                 .header("Accept", "application/json")
                 .GET()
@@ -160,7 +177,7 @@ public final class PrivilegeLookup {
                 client.sendAsync(request, HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
         HttpResponse<String> response;
         try {
-            response = call.get(TOTAL_TIMEOUT.toMillis(), TimeUnit.MILLISECONDS);
+            response = call.get(totalTimeout.toMillis(), TimeUnit.MILLISECONDS);
         } catch (InterruptedException e) {
             call.cancel(true);
             Thread.currentThread().interrupt();

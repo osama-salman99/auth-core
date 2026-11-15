@@ -3,6 +3,7 @@ package eu.osmosis.auth.core;
 import jakarta.servlet.http.HttpServletRequest;
 import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
@@ -104,9 +105,13 @@ public class SsoSecurityConfig {
         return new EndpointRules(service, all);
     }
 
+    /** How long one privilege lookup may take; only tests on a busy build server change it. */
+    @Value("${osmosis.auth.lookup-timeout:1500ms}")
+    private Duration lookupTimeout;
+
     @Bean
     PrivilegeLookup osmosisPrivilegeLookup() {
-        return new PrivilegeLookup(lookupUrl);
+        return new PrivilegeLookup(lookupUrl, lookupTimeout);
     }
 
     @Bean

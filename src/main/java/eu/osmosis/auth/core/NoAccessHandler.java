@@ -17,8 +17,8 @@ import org.springframework.web.util.HtmlUtils;
 
 /**
  * What a signed-in user sees when the wall says no. Someone holding no privilege of this service at all
- * gets the "no access" page (or {@code {"error":"no access"}}), with a sign-out button so they can switch
- * accounts — never a trip to the login, which would only send them straight back here. Someone who can
+ * gets the "no access" page (or {@code {"error":"no access"}}), with a way on to the apps they can open and
+ * a sign-out button so they can switch accounts — never a trip to the login, which would only send them straight back here. Someone who can
  * use the service but not this endpoint gets a plain 403. A refused form token is left to Spring.
  */
 final class NoAccessHandler implements AccessDeniedHandler {
@@ -27,11 +27,13 @@ final class NoAccessHandler implements AccessDeniedHandler {
     private final String service;
     private final String appName;
     private final String authUrl;
+    private final String appsUrl;
 
-    NoAccessHandler(String service, String appName, String authUrl) {
+    NoAccessHandler(String service, String appName, String authUrl, String appsUrl) {
         this.service = service;
         this.appName = appName;
         this.authUrl = authUrl;
+        this.appsUrl = appsUrl;
     }
 
     @Override
@@ -96,6 +98,7 @@ final class NoAccessHandler implements AccessDeniedHandler {
                 .lock{display:inline-flex;align-items:center;gap:8px;padding:6px 12px;border-radius:999px;
                   border:1px solid var(--line);font-size:16px;color:var(--muted)}
                 .lock svg{width:16px;height:16px}
+                .actions{display:flex;flex-direction:column;gap:12px;width:100%%}
                 a.btn{display:inline-flex;align-items:center;justify-content:center;min-height:48px;padding:0 24px;
                   border-radius:14px;border:1.5px solid var(--accent);background:transparent;color:var(--accent);
                   font-size:17px;font-weight:600;text-decoration:none;transition:background .12s,transform .12s}
@@ -110,11 +113,14 @@ final class NoAccessHandler implements AccessDeniedHandler {
                 <h1>%1$s</h1>
                 <span class="lock"><svg viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M5 7V5a3 3 0 0 1 6 0v2h1v7H4V7h1zm1.5 0h3V5a1.5 1.5 0 0 0-3 0v2z"/></svg>No access</span>
                 <p>Ask the owner for access.</p>
+                <div class="actions">
+                <a class="btn" href="%3$s">Open my apps</a>
                 <a class="btn" href="%2$s">Sign out</a>
+                </div>
                 </div>
                 </main>
                 </body>
                 </html>
-                """.formatted(name, HtmlUtils.htmlEscape(signOut));
+                """.formatted(name, HtmlUtils.htmlEscape(signOut), HtmlUtils.htmlEscape(appsUrl));
     }
 }

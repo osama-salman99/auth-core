@@ -157,7 +157,8 @@ public class SsoSecurityConfig {
                         .authenticationEntryPoint((request, response, ex) -> response.sendRedirect(loginUrl
                                 + "?next=" + URLEncoder.encode(currentUrl(request), StandardCharsets.UTF_8)))
                         .accessDeniedHandler(new NoAccessHandler(osmosisEndpointRules.service(),
-                                displayName(osmosisEndpointRules.service()), loginUrl)))
+                                displayName(osmosisEndpointRules.service()), loginUrl,
+                                "https://" + SsoCookie.siteDomain(domain) + "/")))
                 .logout(logout -> logout
                         // Clear the shared cookie (global logout) and return to the central login.
                         .logoutSuccessUrl(loginUrl)

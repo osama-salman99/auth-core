@@ -134,6 +134,8 @@ class WallTest {
                 .andReturn().getResponse().getContentAsString();
         assertThat(html).contains("<h1>Test</h1>", "Ask the owner for access.",
                 "href=\"https://auth.example.test/logout?next=http%3A%2F%2Flocalhost%2Fthings\"", "Sign out");
+        // Not a dead end: the apps this person can open are one tap away.
+        assertThat(html).contains("href=\"https://example.test/\"", "Open my apps");
         assertThat(html).doesNotContain("·", "&middot;", "&#183;");
         assertThat(html).contains("prefers-color-scheme:dark");
         Matcher sizes = Pattern.compile("font(?:-size)?:(\\d+)px").matcher(html);

@@ -74,7 +74,8 @@ class AsyncDispatchTest {
         var res = get("/stream", true);
 
         assertThat(res.statusCode()).isEqualTo(200);
-        assertThat(res.body()).contains("data:hello");
+        // Spring 7.0 wrote "data:hello", 7.1 writes "data: hello"; a stream reader takes both the same.
+        assertThat(res.body()).containsPattern("data: ?hello");
         // The end-of-stream pass runs just after the body is sent; give it a moment to log.
         Thread.sleep(500);
         assertThat(output.getAll()).doesNotContain("Access Denied");

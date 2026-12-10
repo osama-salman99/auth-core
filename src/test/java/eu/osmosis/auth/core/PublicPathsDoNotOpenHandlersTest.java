@@ -15,7 +15,7 @@ import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.test.web.servlet.MockMvc;
 
 /**
- * home-app opens its whole site with {@code osmosis.auth.public-paths=/**}, and Gold lists API paths there.
+ * A service may open its whole site with {@code osmosis.auth.public-paths=/**}, or list API paths there.
  * A public path decides only for what is not a controller method (files, unmatched URLs); a controller
  * method that asks for a privilege still needs it, whatever pattern covers its URL.
  */
@@ -46,7 +46,7 @@ class PublicPathsDoNotOpenHandlersTest {
 
     @Test
     void theOwnerStillGetsIn() throws Exception {
-        Cookie owner = new Cookie(SsoCookie.NAME, TestCookies.v1(KEY, "osmosis", TestCookies.inAnHour()));
+        Cookie owner = new Cookie(SsoCookie.NAME, TestCookies.v1(KEY, "owner", TestCookies.inAnHour()));
         mvc.perform(get("/things").cookie(owner)).andExpect(status().isOk());
     }
 }

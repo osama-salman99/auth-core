@@ -17,7 +17,7 @@ import org.springframework.test.web.servlet.MockMvc;
 
 /**
  * Someone running these services under their own domain sets one property and gets the login at
- * auth.&lt;their domain&gt; and a logout that clears their cookie — nothing still points at example.test.
+ * auth.&lt;their domain&gt; and a logout that clears their cookie — nothing points at another domain.
  */
 @SpringBootTest(classes = TestApp.class, properties = "osmosis.auth.domain=example.org")
 @AutoConfigureMockMvc

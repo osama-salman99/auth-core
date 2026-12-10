@@ -16,32 +16,32 @@ class PrivilegesTest {
     @Test
     void theStarHoldsEverything() {
         Set<String> owner = Set.of("*");
-        for (String r : new String[] {"home-control:lights", "test:*", "anything:else"}) {
+        for (String r : new String[] {"notes:edit", "test:*", "anything:else"}) {
             assertThat(Privileges.matches(owner, r)).as(r).isTrue();
         }
     }
 
     @Test
     void aRequiredXStarIsMetByAnyPrivilegeOfX() {
-        Set<String> held = Set.of("home-control:lights");
-        assertThat(Privileges.matches(held, "home-control:*")).isTrue();
+        Set<String> held = Set.of("notes:edit");
+        assertThat(Privileges.matches(held, "notes:*")).isTrue();
         assertThat(Privileges.matches(held, "home:*")).isFalse();
-        assertThat(Privileges.matches(held, "home-control-x:*")).isFalse();
+        assertThat(Privileges.matches(held, "notes-x:*")).isFalse();
         assertThat(Privileges.matches(held, "cart:*")).isFalse();
-        assertThat(Privileges.matches(Set.of("home-control:"), "home-control:*")).isFalse();
+        assertThat(Privileges.matches(Set.of("notes:"), "notes:*")).isFalse();
         assertThat(Privileges.matches(held, ":*")).isFalse();
     }
 
     @Test
     void anythingElseNeedsTheExactName() {
-        Set<String> held = Set.of("home-control:lights");
-        assertThat(Privileges.matches(held, "home-control:lights")).isTrue();
-        assertThat(Privileges.matches(held, "home-control:light")).isFalse();
-        assertThat(Privileges.matches(held, "home-control:lights-all")).isFalse();
+        Set<String> held = Set.of("notes:edit");
+        assertThat(Privileges.matches(held, "notes:edit")).isTrue();
+        assertThat(Privileges.matches(held, "notes:edi")).isFalse();
+        assertThat(Privileges.matches(held, "notes:edit-all")).isFalse();
         assertThat(Privileges.matches(held, "*")).isFalse();
         assertThat(Privileges.matches(held, "")).isFalse();
         assertThat(Privileges.matches(held, null)).isFalse();
-        assertThat(Privileges.matches(null, "home-control:lights")).isFalse();
+        assertThat(Privileges.matches(null, "notes:edit")).isFalse();
     }
 
     @Test
@@ -61,22 +61,22 @@ class PrivilegesTest {
 
     @Test
     void theOwnerHoldsStarAndIsTheOnlyAdmin() {
-        OsmosisAuthentication owner = OsmosisAuthentication.owner("osmosis", 4102444800L);
+        OsmosisAuthentication owner = OsmosisAuthentication.owner("owner", 4102444800L);
         assertThat(owner.privileges()).containsExactly("*");
         assertThat(names(owner.getAuthorities())).containsExactlyInAnyOrder("*", "ROLE_ADMIN");
-        assertThat(owner.getName()).isEqualTo("osmosis");
+        assertThat(owner.getName()).isEqualTo("owner");
         assertThat(owner.isOwner()).isTrue();
     }
 
     @Test
     void aGuestHoldsOnlyWhatTheLookupSaysAndIsNeverAnAdmin() {
         try (FakeAuthServer auth = FakeAuthServer.start()) {
-            auth.grant("alice", "home-control:lights", "ROLE_ADMIN", "*");
+            auth.grant("alice", "notes:edit", "ROLE_ADMIN", "*");
             PrivilegeLookup lookup = new PrivilegeLookup(auth.url());
             long exp = TestCookies.inAnHour();
             OsmosisAuthentication guest = OsmosisAuthentication.guest("alice", exp,
                     TestCookies.v2("k", "alice", exp), lookup);
-            assertThat(names(guest.getAuthorities())).containsExactly("home-control:lights");
+            assertThat(names(guest.getAuthorities())).containsExactly("notes:edit");
             assertThat(guest.isOwner()).isFalse();
             assertThat(guest.getName()).isEqualTo("alice");
             assertThat(guest.getPrincipal()).isEqualTo("alice");
@@ -87,7 +87,7 @@ class PrivilegesTest {
 
     @Test
     void aSignInCannotBeMarkedValidFromOutside() {
-        OsmosisAuthentication owner = OsmosisAuthentication.owner("osmosis", 4102444800L);
+        OsmosisAuthentication owner = OsmosisAuthentication.owner("owner", 4102444800L);
         assertThatThrownBy(() -> owner.setAuthenticated(true)).isInstanceOf(IllegalArgumentException.class);
         owner.setAuthenticated(false);
         assertThat(Privileges.has(owner, "test:view")).isFalse();

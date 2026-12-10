@@ -12,7 +12,7 @@ import org.springframework.web.servlet.HandlerInterceptor;
 /**
  * The same rule checked again on the handler the dispatcher actually picked, just before it runs. The
  * wall in front already decided; this catches a request the wall saw differently and any security chain
- * of an app's own that does not use auth-core's decision (home-app's design chain, for one).
+ * of an app's own that does not use auth-core's decision (a design tool's own chain, for one).
  */
 final class EndpointInterceptor implements HandlerInterceptor {
 

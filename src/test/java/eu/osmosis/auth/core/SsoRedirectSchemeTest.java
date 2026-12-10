@@ -50,7 +50,7 @@ class SsoRedirectSchemeTest {
     /**
      * The login form is served at the root of the auth host — {@code GET /login} is not mapped there
      * (it only accepts the form POST), so redirecting to it yields a 405 Whitelabel error page
-     * instead of a login form. That is exactly the bug session.example.test shipped, so pin the
+     * instead of a login form. That is a bug a service actually shipped, so pin the
      * shape of the URL the wall builds.
      */
     @Test

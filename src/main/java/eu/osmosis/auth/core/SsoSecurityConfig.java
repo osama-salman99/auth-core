@@ -22,8 +22,8 @@ import org.springframework.web.servlet.HandlerMapping;
 import org.springframework.web.servlet.handler.MappedInterceptor;
 
 /**
- * The shared login wall. Single sign-on lives at {@code auth.<domain>} (auth.example.test for this
- * fleet; see {@code osmosis.auth.domain}) — a service using this never
+ * The shared login wall. Single sign-on lives at {@code auth.<domain>} (see
+ * {@code osmosis.auth.domain}) — a service using this never
  * shows a login form or checks a password; it only validates the shared {@code osmosis_sso} cookie
  * and, when there isn't one, bounces the browser to the central login with a {@code ?next} back to
  * where it was going.
@@ -41,7 +41,7 @@ public class SsoSecurityConfig {
     /**
      * Only these stay public by default: Spring's error page, the shared static assets (the app's
      * icons and its colour among them) and the version endpoint. {@code /actuator/**} is the Spring Boot management endpoints — they live on
-     * a separate 127.0.0.1-only port (never exposed via Caddy), and the deployer (Deploy) polls
+     * a separate 127.0.0.1-only port (never exposed through the reverse proxy), and a deployer polls
      * /actuator/health to decide rollback, so they must NOT be walled (a walled 302 would make a
      * redirect-following health check see the login page as a healthy 200).
      */
@@ -54,11 +54,12 @@ public class SsoSecurityConfig {
     };
 
     /**
-     * The domain every service lives under ({@code OSMOSIS_AUTH_DOMAIN}). The login cookie is shared
-     * by every host under it, and the central login is looked for at {@code https://auth.<domain>/}
-     * unless {@code osmosis.auth.url} names it outright. Unset, it is this fleet's own domain.
+     * The domain every service lives under ({@code osmosis.auth.domain}, or {@code BASE_DOMAIN} so every
+     * service can share one setting). The login cookie is shared by every host under it, and the central
+     * login is looked for at {@code https://auth.<domain>/} unless {@code osmosis.auth.url} names it
+     * outright. Required: the service will not start without it.
      */
-    @Value("${osmosis.auth.domain:" + SsoCookie.DEFAULT_DOMAIN + "}")
+    @Value("${osmosis.auth.domain:${BASE_DOMAIN:}}")
     private String domain;
 
     /**
@@ -71,22 +72,25 @@ public class SsoSecurityConfig {
     @Value("${osmosis.auth.url:}")
     private String authUrl;
 
-    // Comma-separated Ant patterns to leave OUTSIDE the wall. `crawler.security.public-paths` is the
-    // pre-auth-core spelling and still works, so existing services need no config change.
-    @Value("${osmosis.auth.public-paths:${crawler.security.public-paths:}}")
+    // Comma-separated Ant patterns to leave OUTSIDE the wall.
+    @Value("${osmosis.auth.public-paths:}")
     private String publicPaths;
 
-    @Value("${osmosis.auth.csrf-ignore-patterns:${crawler.security.csrf-ignore-patterns:}}")
+    @Value("${osmosis.auth.csrf-ignore-patterns:}")
     private String csrfIgnorePatterns;
 
-    // Dedicated random SSO cookie signing key (SSO_SIGNING_KEY from the shared secrets file).
+    // Dedicated random SSO cookie signing key, the same one the login service signs with.
     @Value("${SSO_SIGNING_KEY:}")
     private String ssoKey;
 
-    @Value("${osmosis.auth.username:${app.admin.username:osmosis}}")
+    /**
+     * The owner's login name ({@code osmosis.auth.username}, or {@code ADMIN_USERNAME} as the login service
+     * reads it): the only name a v1 cookie counts for. Required: the service will not start without it.
+     */
+    @Value("${osmosis.auth.username:${ADMIN_USERNAME:}}")
     private String adminUsername;
 
-    /** This service's privilege prefix, e.g. {@code home-control}. Required: the service will not start without it. */
+    /** This service's privilege prefix, e.g. {@code notes}. Required: the service will not start without it. */
     @Value("${osmosis.auth.service:}")
     private String service;
 
@@ -137,10 +141,12 @@ public class SsoSecurityConfig {
     @Bean
     SecurityFilterChain securityFilterChain(HttpSecurity http, EndpointRules osmosisEndpointRules,
             PrivilegeLookup osmosisPrivilegeLookup, ApplicationContext context) throws Exception {
+        domain = checkedDomain(domain);
+        adminUsername = checkedOwner(adminUsername);
         String loginUrl = normalizedAuthUrl();
         var decide = new EndpointAuthorizationManager(osmosisEndpointRules, handlerMappings(context));
 
-        // An endpoint shared with another example.test site through @CrossOrigin: the browser's preflight
+        // An endpoint shared with another site under the domain through @CrossOrigin: the browser's preflight
         // (an OPTIONS with no cookie) is answered here from that annotation, ahead of the login check,
         // or a shared POST could never be made. Endpoints without the annotation are untouched.
         http.cors(Customizer.withDefaults())
@@ -177,13 +183,36 @@ public class SsoSecurityConfig {
 
     /**
      * The login form is served at the root of the auth host, and this appends {@code ?next=}. A
-     * value without a trailing slash would build {@code https://auth.example.test?next=…}, so
+     * value without a trailing slash would build {@code https://auth.example.org?next=…}, so
      * normalise it rather than trusting whoever set the property.
      */
     private String normalizedAuthUrl() {
         String url = (authUrl == null || authUrl.isBlank())
                 ? "https://auth." + SsoCookie.siteDomain(domain) + "/" : authUrl.trim();
         return url.endsWith("/") ? url : url + "/";
+    }
+
+    /** The site domain, tidied; a service without one refuses to start. */
+    static String checkedDomain(String configured) {
+        String d = SsoCookie.siteDomain(configured);
+        if (d.isEmpty()) {
+            throw new AuthCoreStartupException("osmosis.auth.domain is not set.",
+                    "Set osmosis.auth.domain (or BASE_DOMAIN) to the domain every service lives under, for"
+                            + " example \"example.org\". The login is expected at https://auth.<domain>/ and its"
+                            + " cookie is shared by every host under it. Use \"localhost\" for a local setup.");
+        }
+        return d;
+    }
+
+    /** The owner's login name, trimmed; a service without one refuses to start. */
+    static String checkedOwner(String configured) {
+        String o = configured == null ? "" : configured.trim();
+        if (o.isEmpty()) {
+            throw new AuthCoreStartupException("osmosis.auth.username is not set.",
+                    "Set osmosis.auth.username (or ADMIN_USERNAME) to the owner's login name, the same one the"
+                            + " login service uses. The owner holds every privilege.");
+        }
+        return o;
     }
 
     /**

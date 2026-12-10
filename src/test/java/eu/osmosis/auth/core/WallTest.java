@@ -59,7 +59,7 @@ class WallTest {
     private RequestMappingHandlerMapping mappings;
 
     private static Cookie owner() {
-        return new Cookie(SsoCookie.NAME, TestCookies.v1(KEY, "osmosis", TestCookies.inAnHour()));
+        return new Cookie(SsoCookie.NAME, TestCookies.v1(KEY, "owner", TestCookies.inAnHour()));
     }
 
     private static Cookie guest(String user) {
@@ -85,15 +85,15 @@ class WallTest {
         mvc.perform(api("/osmosis/me", owner()))
                 .andExpect(status().isOk())
                 .andExpect(header().string("Cache-Control", "no-store"))
-                .andExpect(content().json("{\"user\":\"osmosis\",\"owner\":true,\"privileges\":[\"*\"]}", JsonCompareMode.STRICT));
-        assertThat(AUTH.hits("osmosis")).isZero();
+                .andExpect(content().json("{\"user\":\"owner\",\"owner\":true,\"privileges\":[\"*\"]}", JsonCompareMode.STRICT));
+        assertThat(AUTH.hits("owner")).isZero();
     }
 
     @Test
     void onlyTheOwnerIsAnAdmin() throws Exception {
         AUTH.grant("ana", "test:view");
         mvc.perform(api("/things/whoami", owner()))
-                .andExpect(content().string(startsWith("osmosis ")))
+                .andExpect(content().string(startsWith("owner ")))
                 .andExpect(content().string(containsString("ROLE_ADMIN")));
         mvc.perform(api("/things/whoami", guest("ana")))
                 .andExpect(status().isOk())
@@ -102,7 +102,7 @@ class WallTest {
 
     @Test
     void aGuestGetsWhatTheyHoldAndNothingMore() throws Exception {
-        AUTH.grant("alice", "test:view", "home-control:lights");
+        AUTH.grant("alice", "test:view", "notes:edit");
         mvc.perform(api("/things", guest("alice"))).andExpect(status().isOk()).andExpect(content().string("things"));
         mvc.perform(api("/things/any", guest("alice"))).andExpect(status().isOk());
         mvc.perform(api("/lobby", guest("alice"))).andExpect(status().isOk());
@@ -125,7 +125,7 @@ class WallTest {
 
     @Test
     void aGuestWithNothingHereSeesTheNoAccessPageNotTheLogin() throws Exception {
-        AUTH.grant("bob", "home-control:lights");
+        AUTH.grant("bob", "notes:edit");
         String html = mvc.perform(page("/things", guest("bob")))
                 .andExpect(status().isForbidden())
                 .andExpect(header().doesNotExist("Location"))
@@ -171,7 +171,7 @@ class WallTest {
 
     @Test
     void theMeEndpointListsOnlyThisServicesPrivileges() throws Exception {
-        AUTH.grant("carol", "test:view", "home-control:lights", "test:edit");
+        AUTH.grant("carol", "test:view", "notes:edit", "test:edit");
         mvc.perform(api("/osmosis/me", guest("carol")))
                 .andExpect(status().isOk())
                 .andExpect(header().string("Cache-Control", "no-store"))
@@ -193,10 +193,10 @@ class WallTest {
 
     @Test
     void aGuestStyleCookieOnTheOwnersNameIsNobody() throws Exception {
-        Cookie forged = guest("osmosis");
+        Cookie forged = guest("owner");
         mvc.perform(api("/things", forged)).andExpect(status().is3xxRedirection());
         mvc.perform(api("/osmosis/me", forged)).andExpect(status().is3xxRedirection());
-        assertThat(AUTH.hits("osmosis")).isZero();
+        assertThat(AUTH.hits("owner")).isZero();
     }
 
     @Test

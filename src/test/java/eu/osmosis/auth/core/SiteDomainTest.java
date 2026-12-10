@@ -11,9 +11,9 @@ import org.junit.jupiter.api.Test;
 class SiteDomainTest {
 
     @Test
-    void unsetOrBlankMeansThisFleetsOwnDomain() {
-        assertEquals("example.test", SsoCookie.siteDomain(null));
-        assertEquals("example.test", SsoCookie.siteDomain("  "));
+    void unsetOrBlankIsEmptyAndHasNoDefault() {
+        assertEquals("", SsoCookie.siteDomain(null));
+        assertEquals("", SsoCookie.siteDomain("  "));
     }
 
     @Test
@@ -23,7 +23,7 @@ class SiteDomainTest {
 
     @Test
     void theCookieIsSharedWithEveryHostUnderTheDomain() {
-        assertEquals("; Domain=.example.test", SsoCookie.domainAttribute(null));
+        assertEquals("; Domain=.example.test", SsoCookie.domainAttribute("example.test"));
         assertEquals("; Domain=.example.org", SsoCookie.domainAttribute("example.org"));
     }
 
@@ -31,7 +31,7 @@ class SiteDomainTest {
     @Test
     void localhostAndIpAddressesGetAHostOnlyCookie() {
         assertEquals("", SsoCookie.domainAttribute("localhost"));
-        assertEquals("", SsoCookie.domainAttribute("192.168.0.123"));
+        assertEquals("", SsoCookie.domainAttribute("192.0.2.20"));
         assertEquals("", SsoCookie.domainAttribute("nas"));
     }
 }

@@ -38,11 +38,11 @@ class PrivilegeLookupTest {
 
     @Test
     void anAnswerIsReusedFor15SecondsAndOnlyTheLoginCookieIsSent() {
-        auth.grant("alice", "test:view", "home-control:lights");
-        assertThat(ask("alice")).containsExactlyInAnyOrder("test:view", "home-control:lights");
+        auth.grant("alice", "test:view", "notes:edit");
+        assertThat(ask("alice")).containsExactlyInAnyOrder("test:view", "notes:edit");
         assertThat(auth.cookieHeaders).containsExactly(SsoCookie.NAME + "=" + cookie("alice"));
         clock.addAndGet(14_999);
-        assertThat(ask("alice")).containsExactlyInAnyOrder("test:view", "home-control:lights");
+        assertThat(ask("alice")).containsExactlyInAnyOrder("test:view", "notes:edit");
         assertThat(auth.hits("alice")).isEqualTo(1);
         clock.addAndGet(1);
         auth.grant("alice", "test:view");
@@ -106,7 +106,7 @@ class PrivilegeLookupTest {
 
     @Test
     void anAnswerAboutSomeoneElseGivesNothing() {
-        auth.answerAs("gail", "osmosis", "test:view");
+        auth.answerAs("gail", "owner", "test:view");
         assertThat(ask("gail")).isEmpty();
         auth.answerAs("hugo", "alice", "test:view");
         assertThat(ask("hugo")).isEmpty();

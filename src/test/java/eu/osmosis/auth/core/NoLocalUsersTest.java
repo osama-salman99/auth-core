@@ -13,7 +13,7 @@ import org.springframework.security.core.userdetails.UsernameNotFoundException;
 import org.springframework.security.provisioning.InMemoryUserDetailsManager;
 
 /**
- * The fleet login is the only way in: an app holds no user of its own, so Spring never makes up a
+ * The shared login is the only way in: an app holds no user of its own, so Spring never makes up a
  * "generated security password" and writes it to the log at every start.
  */
 @SpringBootTest(classes = TestApp.class)

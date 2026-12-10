@@ -41,7 +41,7 @@ class LookupDownTest {
 
     @Test
     void theOwnerIsUnaffected() throws Exception {
-        Cookie owner = new Cookie(SsoCookie.NAME, TestCookies.v1(KEY, "osmosis", TestCookies.inAnHour()));
+        Cookie owner = new Cookie(SsoCookie.NAME, TestCookies.v1(KEY, "owner", TestCookies.inAnHour()));
         mvc.perform(get("/things").cookie(owner)).andExpect(status().isOk()).andExpect(content().string("things"));
         mvc.perform(get("/things/edit").cookie(owner)).andExpect(status().isOk());
     }

@@ -12,8 +12,7 @@ import org.springframework.test.context.DynamicPropertySource;
 
 /**
  * An app's tests can give the privilege lookup more time with {@code osmosis.auth.lookup-timeout}. On a busy
- * build server the 1.5 s a lookup gets in production once ran out, and the guest in the test got nothing
- * (home-app, 2026-11-14).
+ * build server the 1.5 s a lookup gets in production once ran out, and the guest in the test got nothing.
  */
 @SpringBootTest(classes = TestApp.class,
         properties = {"SSO_SIGNING_KEY=" + LookupTimeoutSettingTest.KEY, "osmosis.auth.lookup-timeout=6s"})

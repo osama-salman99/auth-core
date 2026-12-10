@@ -106,6 +106,18 @@ class EndpointGuardTest {
     }
 
     @Test
+    void aMissingDomainStopsTheStart() {
+        assertThat(refusal(List.of("--osmosis.auth.domain="), GuardApps.GOOD).getMessage())
+                .contains("osmosis.auth.domain is not set");
+    }
+
+    @Test
+    void aMissingOwnerStopsTheStart() {
+        assertThat(refusal(List.of("--osmosis.auth.username="), GuardApps.GOOD).getMessage())
+                .contains("osmosis.auth.username is not set");
+    }
+
+    @Test
     void aServiceThatDeclaresEverythingStarts() {
         SpringApplication app = new SpringApplication(GuardApps.sources(GuardApps.GOOD));
         app.setRegisterShutdownHook(false);

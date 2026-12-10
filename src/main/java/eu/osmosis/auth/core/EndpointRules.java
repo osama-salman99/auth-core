@@ -62,11 +62,11 @@ final class EndpointRules {
         if (s.isEmpty()) {
             throw new AuthCoreStartupException("osmosis.auth.service is not set.",
                     "Set osmosis.auth.service to this service's privilege prefix (its subdomain, for example"
-                            + " \"home-control\"). Every privilege this service checks starts with it.");
+                            + " \"notes\"). Every privilege this service checks starts with it.");
         }
         if (!SERVICE.matcher(s).matches()) {
             throw new AuthCoreStartupException("osmosis.auth.service \"" + s + "\" is not a valid prefix.",
-                    "Use lower-case letters, digits and dashes only, like \"home-control\".");
+                    "Use lower-case letters, digits and dashes only, like \"my-notes\".");
         }
         return s;
     }

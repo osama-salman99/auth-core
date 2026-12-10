@@ -12,12 +12,11 @@ import org.springframework.context.ApplicationContext;
 import org.springframework.web.filter.ForwardedHeaderFilter;
 
 /**
- * Every crawler sets {@code server.forward-headers-strategy: framework}, which makes Spring Boot
+ * A service may set {@code server.forward-headers-strategy: framework}, which makes Spring Boot
  * register its own forwarded-header filter. auth-core registers one too, and for a while both were
  * called {@code forwardedHeaderFilter} — so a service that set the property and pulled in auth-core
  * did not start at all: {@code BeanDefinitionOverrideException} during context refresh, before the
- * first request. The crawlers were all pinned to a crawler-core predating the filter, so this went
- * unnoticed until they were bumped.
+ * first request.
  *
  * <p>Loading the context under that property is the whole test: if the two ever collide again, this
  * fails the same way production would, in CI. {@link TestApp} sits outside the library's package

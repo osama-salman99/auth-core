@@ -17,7 +17,7 @@ import org.springframework.web.filter.OncePerRequestFilter;
 
 /**
  * Authenticates a request that carries a valid shared {@link SsoCookie}. This is what makes a login
- * on any other {@code *.example.test} surface count here too, and what lets a login survive an
+ * on any other service under the same domain count here too, and what lets a login survive an
  * app restart (the self-signed cookie is re-validated with no server-side state).
  *
  * <p>The owner's cookie (v1) signs the owner in with every privilege, decided here and now with no

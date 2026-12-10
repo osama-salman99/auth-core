@@ -10,7 +10,7 @@ import org.springframework.web.filter.ForwardedHeaderFilter;
 /**
  * Makes the app see the scheme/host the browser actually used, not the one Caddy used to reach it.
  *
- * <p>Every service in the fleet is bound to 127.0.0.1 and fronted by Caddy, which terminates TLS
+ * <p>Every service is bound to 127.0.0.1 and fronted by Caddy, which terminates TLS
  * and proxies onward over plain HTTP. Without this filter {@code request.getRequestURL()} reports
  * {@code http://…}, so any absolute URL the app builds points at the wrong scheme. That bit the SSO
  * wall in {@link SsoSecurityConfig}: an unauthenticated request was redirected to the central login
@@ -42,8 +42,7 @@ public class ForwardedHeadersConfig {
      *       {@code BeanDefinitionOverrideException} at startup rather than an override.</li>
      * </ul>
      *
-     * <p>The crawlers all set that property and were pinned to a crawler-core from before this
-     * filter existed, so bumping them was what surfaced it — every one of them failed to start.
+     * <p>Without both, every service that set that property failed to start.
      */
     @Bean
     @ConditionalOnMissingFilterBean(ForwardedHeaderFilter.class)

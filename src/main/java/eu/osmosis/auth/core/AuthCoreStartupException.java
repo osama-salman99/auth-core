@@ -2,7 +2,7 @@ package eu.osmosis.auth.core;
 
 /**
  * Stops a service from starting because its access rules are incomplete or wrong. There is no setting
- * that skips this: a build that would leave an endpoint without a declared privilege never runs, so the
+ * that skips this: a build that would leave an endpoint without a declared privilege never runs, so a
  * deployer's health check never switches to it.
  */
 public class AuthCoreStartupException extends IllegalStateException {

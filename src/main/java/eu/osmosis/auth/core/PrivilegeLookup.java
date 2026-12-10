@@ -67,7 +67,7 @@ public final class PrivilegeLookup {
     /**
      * {@code timeout} is how long one call to osmosis-auth may take (1.5 s in production). Tests on a busy
      * build server give it longer: a lookup that runs out of time means no privileges, and a slow JVM once
-     * failed a test that way (home-app, 2026-11-14).
+     * failed a test that way.
      */
     public PrivilegeLookup(String url, Duration timeout) {
         this(URI.create(url == null || url.isBlank() ? DEFAULT_URL : url.trim()), System::currentTimeMillis, timeout);

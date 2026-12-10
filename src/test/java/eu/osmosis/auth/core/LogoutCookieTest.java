@@ -14,7 +14,7 @@ import org.springframework.test.web.servlet.MockMvc;
 
 /**
  * Logging out clears the shared cookie, and a clear only works when it names the Domain the login
- * set. With nothing configured that is still the fleet's own .example.test, byte for byte.
+ * set: the configured domain, byte for byte.
  */
 @SpringBootTest(classes = TestApp.class)
 @AutoConfigureMockMvc
@@ -23,7 +23,7 @@ class LogoutCookieTest {
     @Autowired private MockMvc mvc;
 
     @Test
-    void logoutClearsTheCookieOnTheFleetDomain() throws Exception {
+    void logoutClearsTheCookieOnTheConfiguredDomain() throws Exception {
         mvc.perform(post("/logout").with(csrf()))
                 .andExpect(redirectedUrl("https://auth.example.test/"))
                 .andExpect(cookie().value("osmosis_sso", ""))

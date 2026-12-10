@@ -17,7 +17,7 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.test.web.servlet.MockMvc;
 
 /**
- * Everything on one machine: the login on localhost:8210, a crawler on another port. A browser
+ * Everything on one machine: the login on localhost:8210, a service on another port. A browser
  * refuses a cookie with Domain=localhost, so the wall must clear a host-only cookie there instead.
  */
 @SpringBootTest(classes = TestApp.class, properties = {

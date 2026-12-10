@@ -1,12 +1,8 @@
 # auth-core
 
-The shared SSO login wall for every `*.example.test` service. Put it on the classpath, name the
-service, and say on every endpoint who may use it: the owner, a guest holding a privilege, or anyone.
-
-It exists because the wall used to live inside **crawler-core**, so anything that wanted the login
-had to pull in the whole crawler toolkit (HTTP fetcher, ntfy client, REST client, shared UI assets)
-even when it was not a crawler. crawler-core now depends on auth-core instead, so crawlers are
-unchanged and non-crawlers take the wall on its own.
+The shared SSO login wall for a set of Spring Boot services under one domain, each behind a reverse
+proxy. Put it on the classpath, name the service, and say on every endpoint who may use it: the owner,
+a guest holding a privilege, or anyone.
 
 ## What it does
 
@@ -14,17 +10,17 @@ unchanged and non-crawlers take the wall on its own.
   anything else needs a privilege of this service. Unauthenticated browsers are 302'd to the central
   login with a `?next` back to where they were.
 * `SsoCookieAuthFilter` — authenticates a request carrying a valid shared `osmosis_sso` cookie.
-  Stateless, so a login survives a restart and counts on every other example.test surface. The
+  Stateless, so a login survives a restart and counts on every other service under the domain. The
   owner's cookie (v1) is decided on the spot; anyone else's (v2) signs them in under their own name.
 * `PrivilegeLookup` — asks osmosis-auth what a guest holds (see *Guests* below).
 * `RequiresPrivilege`, `PublicEndpoint`, `Privileges`, `AccessRecheck` — the API a service uses.
-* `SsoCookie` — the cookie's wire format, mirrored byte-for-byte in osmosis-auth (Java),
-  session-controller (Python) and vps-health (Go). `SsoCookieTest` pins a cross-language vector;
-  **if that test fails, single sign-on is broken fleet-wide — do not update the expected value.**
+* `SsoCookie` — the cookie's wire format, mirrored byte-for-byte in osmosis-auth (the login service)
+  and in every service written in another language. `SsoCookieTest` pins a cross-language vector;
+  **if that test fails, single sign-on is broken everywhere — do not update the expected value.**
 * `ForwardedHeadersConfig` — makes the app see the browser's scheme/host, not Caddy's, so the
   `?next` round-trip stays on https.
 
-No service here ever checks a password. Only **osmosis-auth** (auth.example.test) does that, and it
+No service here ever checks a password. Only **osmosis-auth** (at `auth.<domain>`) does that, and it
 is what mints the cookie.
 
 ## Using it
@@ -32,7 +28,7 @@ is what mints the cookie.
 Vendor it as a git submodule and include it as a Gradle subproject:
 
 ```bash
-git submodule add git@github.com:osama-salman99/auth-core auth-core
+git submodule add https://github.com/osama-salman99/auth-core auth-core
 ```
 
 ```gradle
@@ -43,16 +39,15 @@ include ':auth-core'
 implementation project(':auth-core')
 ```
 
-The consuming build supplies the `io.spring.dependency-management` plugin version, exactly as it
-already does for crawler-core.
+The consuming build supplies the `io.spring.dependency-management` plugin version.
 
 ## What a service must do
 
-1. **Name itself**: `osmosis.auth.service: home-control` (lower-case letters, digits, dashes). Every
+1. **Name itself**: `osmosis.auth.service: notes` (lower-case letters, digits, dashes). Every
    privilege of the service starts with it. Missing or malformed, the service refuses to start.
 2. **Say on every endpoint who may use it.** Each controller method, or its class, carries exactly one of:
-   * `@RequiresPrivilege("home-control:lights")` — needs that privilege. Several values mean *any one of
-     them*. `"home-control:*"` means *any privilege of this service*.
+   * `@RequiresPrivilege("notes:edit")` — needs that privilege. Several values mean *any one of
+     them*. `"notes:*"` means *any privilege of this service*.
    * `@PublicEndpoint` — open to anyone, signed in or not.
 
    A method's own annotation wins over its class's. A method with neither, with both, or naming a
@@ -61,15 +56,15 @@ already does for crawler-core.
    too registers its beans a second time, ahead of Spring Boot's own, and hides ordering bugs.
 4. **Check privileges, never "signed in".** A guest is now a signed-in user, so
    `isAuthenticated()`, `getUserPrincipal() != null` or "not `anonymousUser`" no longer mean "the
-   owner". Use `Privileges.has("home-control:lights")` (or `hasRole("ADMIN")`, which only the owner has).
+   owner". Use `Privileges.has("notes:edit")` (or `hasRole("ADMIN")`, which only the owner has).
 
 ```java
 @RestController
-@RequiresPrivilege("home-control:view")          // the default for every method below
-class LightsController {
-    @GetMapping("/api/lights") List<Light> list() { … }                   // home-control:view
-    @RequiresPrivilege({"home-control:lights", "home-control:admin"})
-    @PostMapping("/api/lights/{id}") void set(…) { … }                     // either one
+@RequiresPrivilege("notes:view")                 // the default for every method below
+class NotesController {
+    @GetMapping("/api/notes") List<Note> list() { … }                     // notes:view
+    @RequiresPrivilege({"notes:edit", "notes:admin"})
+    @PostMapping("/api/notes/{id}") void save(…) { … }                     // either one
     @PublicEndpoint
     @GetMapping("/api/status") Status status() { … }                       // anyone
 }
@@ -77,7 +72,7 @@ class LightsController {
 
 ### Who holds what
 
-* **The owner** (`osmosis.auth.username`, `osmosis` by default) holds every privilege (`*`) and is
+* **The owner** (`osmosis.auth.username`, required) holds every privilege (`*`) and is
   the only one with `ROLE_ADMIN`. Their cookie is checked locally; osmosis-auth is never asked.
 * **Anyone else** with a valid cookie holds what osmosis-auth says, asked the first time an endpoint
   needs it. A guest never holds `*`, a wildcard or `ROLE_ADMIN`, whatever the answer says.
@@ -90,7 +85,7 @@ for the owner), never cached; it needs any privilege of this service, so a page 
 ### What "public" means
 
 * For a **controller method**, its annotation decides, and nothing else. `osmosis.auth.public-paths`
-  never opens a method that asks for a privilege — even `public-paths: /**` (home-app) leaves
+  never opens a method that asks for a privilege — even `public-paths: /**` leaves
   `@RequiresPrivilege` methods walled.
 * For **everything else** — static files, view controllers, the error page, URLs nothing answers — the
   built-in public list and `osmosis.auth.public-paths` decide; anything not on them needs any privilege
@@ -129,7 +124,7 @@ The wall checks a stream once, when it opens. A server-sent-events stream or any
 open must ask again every so often and close itself when the answer is no:
 
 ```java
-if (!accessRecheck.stillHas(auth, "home-control:view")) emitter.complete();
+if (!accessRecheck.stillHas(auth, "notes:view")) emitter.complete();
 ```
 
 `AccessRecheck.stillHas(auth, privilege)` is false once the cookie has expired, and for a guest it
@@ -154,33 +149,30 @@ to the owner.
 
 | Property | Default | Meaning |
 |---|---|---|
-| `osmosis.auth.service` | *(required)* | This service's privilege prefix, e.g. `home-control`. |
+| `osmosis.auth.service` | *(required)* | This service's privilege prefix, e.g. `notes`. |
 | `osmosis.auth.public-paths` | *(empty)* | Comma-separated Ant patterns left **outside** the wall, for anything that is not a controller method (static files, mostly). Never opens a `@RequiresPrivilege` method. |
 | `osmosis.auth.lookup-url` | `http://127.0.0.1:8209/api/me` | Where a guest's privileges are asked for. |
 | `osmosis.auth.app-name` | the service name in words | The name on the "no access" page. |
 | `osmosis.auth.csrf-ignore-patterns` | *(empty)* | Patterns exempt from CSRF (machine endpoints). |
-| `osmosis.auth.domain` | `example.test` | The domain every service lives under. The login cookie is shared by every host under it, and the login is expected at `https://auth.<domain>/`. `localhost` or an IP address gets a cookie for that one host instead (browsers refuse anything else there), which every port on it still receives. |
+| `osmosis.auth.domain` | *(required)* | The domain every service lives under; also read from `BASE_DOMAIN`, so every service can share one setting. The login cookie is shared by every host under it, and the login is expected at `https://auth.<domain>/`. `localhost` or an IP address gets a cookie for that one host instead (browsers refuse anything else there), which every port on it still receives. |
 | `osmosis.auth.url` | `https://auth.<domain>/` | Where the central login lives, when it is not at the address above — e.g. `http://localhost:8210/` for a local setup. |
-| `osmosis.auth.username` | `osmosis` | The owner: the only name a v1 cookie is accepted for, and the only user with every privilege. |
+| `osmosis.auth.username` | *(required)* | The owner: the only name a v1 cookie is accepted for, and the only user with every privilege. Also read from `ADMIN_USERNAME`, the name the login service uses. |
 | `SSO_SIGNING_KEY` | *(empty)* | HMAC key for the cookie. Unset ⇒ no cookie ever validates. |
 
 Every property can also be set as an environment variable: upper-case it and turn dots and dashes
-into underscores (`OSMOSIS_AUTH_DOMAIN`, `OSMOSIS_AUTH_URL`). Running the services under another
-domain takes only `OSMOSIS_AUTH_DOMAIN` plus the same `SSO_SIGNING_KEY` the login service uses.
+into underscores (`OSMOSIS_AUTH_DOMAIN`, `OSMOSIS_AUTH_URL`). Running the services takes only
+`BASE_DOMAIN`, `ADMIN_USERNAME` and the same `SSO_SIGNING_KEY` the login service uses. A service missing
+the domain or the owner refuses to start and says which.
 
 Always public for anything that is not a controller method: `/error`, `/actuator/**`, `/app.css`,
-`/app.js`, `/version`, the favicons and `/brand.css` (the app's colour). `/actuator/**` must stay open — it is bound to a separate 127.0.0.1-only port, and the
-deployer (Deploy, deploy.example.test) polls `/actuator/health` to decide whether to roll a release back.
-
-**The old `crawler.security.public-paths` / `crawler.security.csrf-ignore-patterns` spellings still
-work**, so the seven crawlers needed no config change when the wall moved. `LegacyCrawlerPropertiesTest`
-guards that.
+`/app.js`, `/version`, the favicons and `/brand.css` (the app's colour). `/actuator/**` must stay open — it is bound to a separate 127.0.0.1-only port, and a
+deployer can poll `/actuator/health` to decide whether to roll a release back.
 
 ### A trap worth knowing
 
 `osmosis.auth.url` is the login **page**, served at the root of the auth host. `GET /login` is not
 mapped there — it only accepts the form POST — so pointing this at `…/login` yields a 405 error page
-instead of a login form. That is a bug session.example.test actually shipped. The value is
+instead of a login form. That is a bug a service actually shipped. The value is
 normalised to end in `/`, and `SsoRedirectSchemeTest` pins the shape of the URL the wall builds.
 
 ### Kept for old callers

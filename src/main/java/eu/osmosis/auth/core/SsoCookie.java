@@ -9,11 +9,10 @@ import javax.crypto.Mac;
 import javax.crypto.spec.SecretKeySpec;
 
 /**
- * The shared single-sign-on cookie for every admin surface under one domain ({@code *.example.test}
- * for this fleet, {@code osmosis.auth.domain} anywhere else). The wire
- * format is mirrored, byte for byte, in osmosis-auth (which mints it), session-controller's
- * {@code server.py} (Python) and vps-health's {@code sso.go} (Go), so a cookie minted by any of
- * them validates in all of them:
+ * The shared single-sign-on cookie for every service under one domain ({@code osmosis.auth.domain}).
+ * The wire format is mirrored, byte for byte, in osmosis-auth (the login service, which mints it) and
+ * in every service written in another language, so a cookie minted by any of them validates in all
+ * of them:
  *
  * <pre>
  *   value = base64url( "&lt;user&gt;:&lt;exp&gt;:&lt;sig&gt;" )
@@ -26,32 +25,29 @@ import javax.crypto.spec.SecretKeySpec;
  * service that has not been upgraded (it computes v1 only) stays owner-only by itself: it rejects every
  * v2 cookie. {@link #verify} is the check that knows both; {@link #valid} is the old v1-only check.
  *
- * The key is {@code SSO_SIGNING_KEY} — a dedicated random secret from the shared secrets file
- * (see {@link SsoSecurityConfig}), NOT the admin password hash. It is deliberately separate
+ * The key is {@code SSO_SIGNING_KEY} — a dedicated random secret shared by the login service and
+ * every service (see {@link SsoSecurityConfig}), NOT the admin password hash. It is deliberately separate
  * so the crackable bcrypt hash never signs a bearer token; rotating {@code SSO_SIGNING_KEY}
  * (not changing the password) is what invalidates every outstanding cookie (a global logout).
  *
  * <p>{@code SsoCookieTest} pins a cross-language interop vector. If that test breaks, single
- * sign-on across the fleet breaks — do not "fix" it by updating the expected string.
+ * sign-on breaks everywhere — do not "fix" it by updating the expected string.
  */
 public final class SsoCookie {
 
     public static final String NAME = "osmosis_sso";
-    /** The domain the services live under when {@code osmosis.auth.domain} is not set. */
-    public static final String DEFAULT_DOMAIN = "example.test";
     public static final int MAX_AGE_SECONDS = 90 * 24 * 60 * 60;
 
     private SsoCookie() {}
 
     /**
-     * The configured site domain, tidied: trimmed, lower-cased, without a leading dot, and
-     * {@link #DEFAULT_DOMAIN} when blank (an empty {@code OSMOSIS_AUTH_DOMAIN=} line is a typo, not a
-     * request for no domain at all).
+     * The configured site domain, tidied: trimmed, lower-cased, without a leading dot. Empty when
+     * blank: there is no default, and {@link SsoSecurityConfig} refuses to start without one.
      */
     public static String siteDomain(String configured) {
         String d = configured == null ? "" : configured.trim().toLowerCase(Locale.ROOT);
         while (d.startsWith(".")) d = d.substring(1);
-        return d.isEmpty() ? DEFAULT_DOMAIN : d;
+        return d;
     }
 
     /**

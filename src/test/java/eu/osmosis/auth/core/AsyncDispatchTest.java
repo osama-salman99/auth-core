@@ -64,7 +64,7 @@ class AsyncDispatchTest {
         var req = HttpRequest.newBuilder(URI.create("http://localhost:" + port + path));
         if (signedIn) {
             req.header("Cookie", SsoCookie.NAME + "="
-                    + SsoCookie.mint(KEY, "osmosis", Instant.now().getEpochSecond() + 3600));
+                    + SsoCookie.mint(KEY, "owner", Instant.now().getEpochSecond() + 3600));
         }
         return http.send(req.build(), HttpResponse.BodyHandlers.ofString());
     }

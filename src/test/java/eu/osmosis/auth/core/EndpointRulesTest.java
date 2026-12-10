@@ -100,7 +100,7 @@ class EndpointRulesTest {
             assertThatThrownBy(() -> EndpointRules.checkedService(bad)).as(String.valueOf(bad))
                     .isInstanceOf(AuthCoreStartupException.class);
         }
-        assertThat(EndpointRules.checkedService(" home-control ")).isEqualTo("home-control");
+        assertThat(EndpointRules.checkedService(" my-notes ")).isEqualTo("my-notes");
         assertThat(EndpointRules.checkedService("x")).isEqualTo("x");
         assertThat(new EndpointRules("cart", List.of()).problemWith(method0())).contains("is not cart:<action>");
     }

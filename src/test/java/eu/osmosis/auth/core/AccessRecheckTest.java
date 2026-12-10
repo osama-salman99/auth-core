@@ -26,36 +26,36 @@ class AccessRecheckTest {
     @Test
     void aRevokedGuestIsToldNoOnceTheRememberedAnswerRunsOut() {
         long exp = TestCookies.inAnHour();
-        auth.grant("olga", "home-control:lights");
+        auth.grant("olga", "notes:edit");
         var guest = OsmosisAuthentication.guest("olga", exp, TestCookies.v2("k", "olga", exp), lookup);
-        assertThat(Privileges.has(guest, "home-control:lights")).isTrue();
+        assertThat(Privileges.has(guest, "notes:edit")).isTrue();
         auth.grant("olga");
-        assertThat(recheck.stillHas(guest, "home-control:lights")).as("within 15 s").isTrue();
+        assertThat(recheck.stillHas(guest, "notes:edit")).as("within 15 s").isTrue();
         clock.addAndGet(15_000);
-        assertThat(recheck.stillHas(guest, "home-control:lights")).isFalse();
-        assertThat(recheck.stillHas(guest, "home-control:*")).isFalse();
+        assertThat(recheck.stillHas(guest, "notes:edit")).isFalse();
+        assertThat(recheck.stillHas(guest, "notes:*")).isFalse();
     }
 
     @Test
     void anExpiredCookieIsToldNo() {
         long past = Instant.now().getEpochSecond() - 1;
-        auth.grant("pia", "home-control:lights");
+        auth.grant("pia", "notes:edit");
         var guest = OsmosisAuthentication.guest("pia", past, TestCookies.v2("k", "pia", past), lookup);
-        assertThat(recheck.stillHas(guest, "home-control:lights")).isFalse();
-        assertThat(recheck.stillHas(OsmosisAuthentication.owner("osmosis", past), "home-control:lights")).isFalse();
+        assertThat(recheck.stillHas(guest, "notes:edit")).isFalse();
+        assertThat(recheck.stillHas(OsmosisAuthentication.owner("owner", past), "notes:edit")).isFalse();
     }
 
     @Test
     void theOwnerIsNeverAskedAbout() {
-        var owner = OsmosisAuthentication.owner("osmosis", TestCookies.inAnHour());
-        assertThat(recheck.stillHas(owner, "home-control:lights")).isTrue();
+        var owner = OsmosisAuthentication.owner("owner", TestCookies.inAnHour());
+        assertThat(recheck.stillHas(owner, "notes:edit")).isTrue();
         assertThat(auth.cookieHeaders).isEmpty();
     }
 
     @Test
     void nobodyHoldsAnything() {
-        assertThat(recheck.stillHas(null, "home-control:lights")).isFalse();
+        assertThat(recheck.stillHas(null, "notes:edit")).isFalse();
         var anonymous = new AnonymousAuthenticationToken("k", "anonymousUser", AuthorityUtils.createAuthorityList("ROLE_ANONYMOUS"));
-        assertThat(recheck.stillHas(anonymous, "home-control:lights")).isFalse();
+        assertThat(recheck.stillHas(anonymous, "notes:edit")).isFalse();
     }
 }

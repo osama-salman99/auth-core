@@ -79,17 +79,6 @@ public class SsoSecurityConfig {
     @Value("${osmosis.auth.csrf-ignore-patterns:}")
     private String csrfIgnorePatterns;
 
-    // Dedicated random SSO cookie signing key, the same one the login service signs with.
-    @Value("${SSO_SIGNING_KEY:}")
-    private String ssoKey;
-
-    /**
-     * The owner's login name ({@code osmosis.auth.username}, or {@code ADMIN_USERNAME} as the login service
-     * reads it): the only name a v1 cookie counts for. Required: the service will not start without it.
-     */
-    @Value("${osmosis.auth.username:${ADMIN_USERNAME:}}")
-    private String adminUsername;
-
     /** This service's privilege prefix, e.g. {@code notes}. Required: the service will not start without it. */
     @Value("${osmosis.auth.service:}")
     private String service;
@@ -142,7 +131,6 @@ public class SsoSecurityConfig {
     SecurityFilterChain securityFilterChain(HttpSecurity http, EndpointRules osmosisEndpointRules,
             PrivilegeLookup osmosisPrivilegeLookup, ApplicationContext context) throws Exception {
         domain = checkedDomain(domain);
-        adminUsername = checkedOwner(adminUsername);
         String loginUrl = normalizedAuthUrl();
         var decide = new EndpointAuthorizationManager(osmosisEndpointRules, handlerMappings(context));
 
@@ -151,10 +139,10 @@ public class SsoSecurityConfig {
         // or a shared POST could never be made. Endpoints without the annotation are untouched.
         http.cors(Customizer.withDefaults())
                 .authorizeHttpRequests(auth -> auth.anyRequest().access(decide))
-                // A valid shared osmosis_sso cookie authenticates the request (from a login on any
-                // surface, or one that survived a restart): the owner with every privilege, anyone
-                // else with what osmosis-auth says they hold.
-                .addFilterBefore(new SsoCookieAuthFilter(ssoKey, adminUsername, osmosisPrivilegeLookup),
+                // A shared osmosis_sso cookie that osmosis-auth vouches for authenticates the request (from
+                // a login on any surface, or one that survived a restart): the owner with every privilege,
+                // anyone else with what osmosis-auth says they hold. This service holds no signing key.
+                .addFilterBefore(new SsoCookieAuthFilter(osmosisPrivilegeLookup),
                         UsernamePasswordAuthenticationFilter.class)
                 // No local login: send unauthenticated browsers to the central login, ?next back here.
                 // Someone signed in but refused gets a 403 instead (the "no access" page when they hold
@@ -202,17 +190,6 @@ public class SsoSecurityConfig {
                             + " cookie is shared by every host under it. Use \"localhost\" for a local setup.");
         }
         return d;
-    }
-
-    /** The owner's login name, trimmed; a service without one refuses to start. */
-    static String checkedOwner(String configured) {
-        String o = configured == null ? "" : configured.trim();
-        if (o.isEmpty()) {
-            throw new AuthCoreStartupException("osmosis.auth.username is not set.",
-                    "Set osmosis.auth.username (or ADMIN_USERNAME) to the owner's login name, the same one the"
-                            + " login service uses. The owner holds every privilege.");
-        }
-        return o;
     }
 
     /**

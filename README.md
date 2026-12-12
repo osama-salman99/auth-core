@@ -9,14 +9,13 @@ a guest holding a privilege, or anyone.
 * `SsoSecurityConfig` — the wall. **Default-DENY**: every endpoint says who may use it, and
   anything else needs a privilege of this service. Unauthenticated browsers are 302'd to the central
   login with a `?next` back to where they were.
-* `SsoCookieAuthFilter` — authenticates a request carrying a valid shared `osmosis_sso` cookie.
-  Stateless, so a login survives a restart and counts on every other service under the domain. The
-  owner's cookie (v1) is decided on the spot; anyone else's (v2) signs them in under their own name.
-* `PrivilegeLookup` — asks osmosis-auth what a guest holds (see *Guests* below).
+* `SsoCookieAuthFilter` — authenticates a request carrying the shared `osmosis_sso` cookie, once
+  osmosis-auth vouches for it. A login survives a restart and counts on every other service under the domain.
+* `PrivilegeLookup` — asks osmosis-auth who a cookie belongs to, whether that is the owner and what a
+  guest holds, with a short cache (see *Who holds what* below).
 * `RequiresPrivilege`, `PublicEndpoint`, `Privileges`, `AccessRecheck` — the API a service uses.
-* `SsoCookie` — the cookie's wire format, mirrored byte-for-byte in osmosis-auth (the login service)
-  and in every service written in another language. `SsoCookieTest` pins a cross-language vector;
-  **if that test fails, single sign-on is broken everywhere — do not update the expected value.**
+* `SsoCookie` — the cookie's wire format as osmosis-auth mints it. Services only read the name and
+  expiry from it (`claim`); `mint`/`mintV2` exist for tests, and `SsoCookieTest` pins osmosis-auth's vector.
 * `ForwardedHeadersConfig` — makes the app see the browser's scheme/host, not Caddy's, so the
   `?next` round-trip stays on https.
 
@@ -72,10 +71,13 @@ class NotesController {
 
 ### Who holds what
 
-* **The owner** (`osmosis.auth.username`, required) holds every privilege (`*`) and is
-  the only one with `ROLE_ADMIN`. Their cookie is checked locally; osmosis-auth is never asked.
-* **Anyone else** with a valid cookie holds what osmosis-auth says, asked the first time an endpoint
-  needs it. A guest never holds `*`, a wildcard or `ROLE_ADMIN`, whatever the answer says.
+* **Every cookie is checked by osmosis-auth** (`GET /api/me` on its loopback door): the service holds
+  no signing key, so changing the key restarts osmosis-auth alone. Answers are cached for 15 seconds per
+  cookie; while osmosis-auth is away, the owner's last yes counts until the cookie runs out and a guest's
+  for 5 minutes, so a restart of osmosis-auth never locks the owner out of a page already open.
+* **The owner** (osmosis-auth answers `"owner": true`) holds every privilege (`*`) and is the only one
+  with `ROLE_ADMIN`.
+* **Anyone else** with a cookie osmosis-auth accepts holds what it says. A guest never holds `*`, a wildcard or `ROLE_ADMIN`, whatever the answer says.
 * Matching: `*` holds everything; a required `x:*` is met by any held `x:…`; anything else must match exactly.
 
 `Privileges.current()` gives the current user's privileges, `Privileges.has(p)` checks one.
@@ -151,18 +153,16 @@ to the owner.
 |---|---|---|
 | `osmosis.auth.service` | *(required)* | This service's privilege prefix, e.g. `notes`. |
 | `osmosis.auth.public-paths` | *(empty)* | Comma-separated Ant patterns left **outside** the wall, for anything that is not a controller method (static files, mostly). Never opens a `@RequiresPrivilege` method. |
-| `osmosis.auth.lookup-url` | `http://127.0.0.1:8209/api/me` | Where a guest's privileges are asked for. |
+| `osmosis.auth.lookup-url` | `http://127.0.0.1:8209/api/me` | Where every cookie is checked: who it belongs to, whether that is the owner, and what a guest holds. |
 | `osmosis.auth.app-name` | the service name in words | The name on the "no access" page. |
 | `osmosis.auth.csrf-ignore-patterns` | *(empty)* | Patterns exempt from CSRF (machine endpoints). |
 | `osmosis.auth.domain` | *(required)* | The domain every service lives under; also read from `BASE_DOMAIN`, so every service can share one setting. The login cookie is shared by every host under it, and the login is expected at `https://auth.<domain>/`. `localhost` or an IP address gets a cookie for that one host instead (browsers refuse anything else there), which every port on it still receives. |
 | `osmosis.auth.url` | `https://auth.<domain>/` | Where the central login lives, when it is not at the address above — e.g. `http://localhost:8210/` for a local setup. |
-| `osmosis.auth.username` | *(required)* | The owner: the only name a v1 cookie is accepted for, and the only user with every privilege. Also read from `ADMIN_USERNAME`, the name the login service uses. |
-| `SSO_SIGNING_KEY` | *(empty)* | HMAC key for the cookie. Unset ⇒ no cookie ever validates. |
 
 Every property can also be set as an environment variable: upper-case it and turn dots and dashes
-into underscores (`OSMOSIS_AUTH_DOMAIN`, `OSMOSIS_AUTH_URL`). Running the services takes only
-`BASE_DOMAIN`, `ADMIN_USERNAME` and the same `SSO_SIGNING_KEY` the login service uses. A service missing
-the domain or the owner refuses to start and says which.
+into underscores (`OSMOSIS_AUTH_DOMAIN`, `OSMOSIS_AUTH_URL`). Running a service takes only
+`BASE_DOMAIN`: no signing key, no owner name and no password hash (only osmosis-auth holds those). A
+service missing the domain refuses to start and says so.
 
 Always public for anything that is not a controller method: `/error`, `/actuator/**`, `/app.css`,
 `/app.js`, `/version`, the favicons and `/brand.css` (the app's colour). `/actuator/**` must stay open — it is bound to a separate 127.0.0.1-only port, and a
@@ -175,10 +175,3 @@ mapped there — it only accepts the form POST — so pointing this at `…/logi
 instead of a login form. That is a bug a service actually shipped. The value is
 normalised to end in `/`, and `SsoRedirectSchemeTest` pins the shape of the URL the wall builds.
 
-### Kept for old callers
-
-`SsoCookie.valid(...)` and the two-argument `SsoCookieAuthFilter(key, username)` still work and are
-deprecated. `valid` checks a v1 signature and expiry only and says nothing about whose cookie it is;
-use `SsoCookie.verify(...)`, which knows the owner and v2 cookies. The two-argument filter signs in the
-owner only and lets no guest in. (The old filter signed in *any* v1-signed name as the admin; the new
-one accepts a v1 cookie only on the owner's name.)

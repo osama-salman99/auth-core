@@ -50,6 +50,51 @@ class PrivilegeLookupTest {
         assertThat(auth.hits("alice")).isEqualTo(2);
     }
 
+    private java.util.Optional<PrivilegeLookup.Check> check(String c) {
+        return lookup.check(c, clock.get() / 1000);
+    }
+
+    @Test
+    void osmosisAuthDecidesWhoTheOwnerIs() {
+        auth.owner("olga");
+        auth.grant("gus", "test:view");
+        assertThat(check(cookie("olga"))).contains(new PrivilegeLookup.Check("olga", true, exp));
+        assertThat(check(cookie("gus"))).contains(new PrivilegeLookup.Check("gus", false, exp));
+        assertThat(check(cookie("nobody"))).as("401").isEmpty();
+        assertThat(check("not-a-cookie")).isEmpty();
+        assertThat(auth.hits("nobody")).isEqualTo(1);
+    }
+
+    @Test
+    void whileOsmosisAuthIsAwayTheOwnersLastYesHoldsUntilTheCookieRunsOut() {
+        auth.owner("olga");
+        String c = cookie("olga");
+        assertThat(check(c)).isPresent();
+        auth.fail("olga", 503);
+        clock.addAndGet(3_000_000);
+        assertThat(check(c)).as("50 minutes later, auth still away").contains(new PrivilegeLookup.Check("olga", true, exp));
+        clock.set(exp * 1000);
+        assertThat(check(c)).as("the cookie has run out").isEmpty();
+    }
+
+    @Test
+    void whileOsmosisAuthIsAwayAGuestsLastYesHoldsFiveMinutes() {
+        auth.grant("gus", "test:view");
+        String c = cookie("gus");
+        assertThat(check(c)).isPresent();
+        auth.fail("gus", 503);
+        clock.addAndGet(300_000);
+        assertThat(check(c)).isPresent();
+        clock.addAndGet(1);
+        assertThat(check(c)).isEmpty();
+    }
+
+    @Test
+    void anOwnerAnswerAboutAnotherNameIsNobody() {
+        auth.answerAs("gail", "owner", "*");
+        assertThat(check(cookie("gail"))).isEmpty();
+    }
+
     @Test
     void aRefusalIsRememberedToo() {
         auth.unauthorized("bob");

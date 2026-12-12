@@ -1,18 +1,15 @@
 package eu.osmosis.auth.core;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertFalse;
-import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assertions.assertNull;
 
 import java.util.HexFormat;
-import java.util.Optional;
 import org.junit.jupiter.api.Test;
 
 class SsoCookieTest {
 
-    // Pinned cross-language interop vector. The same (key, user, exp) mints this exact string in
-    // the login service and in every copy of the format in another language; if this breaks, single
-    // sign-on breaks everywhere. Do not update the expected value to make a failure go away.
+    // Pinned interop vector: the same (key, user, exp) mints this exact string in the login service, so
+    // tests that mint cookies here make the ones osmosis-auth makes. Do not update it to make a failure go away.
     private static final String KEY = "testkey123";
     private static final String USER = "owner";
     private static final long EXP = 9999999999L;
@@ -39,17 +36,6 @@ class SsoCookieTest {
     }
 
     @Test
-    @SuppressWarnings("deprecation")
-    void validation() {
-        assertTrue(SsoCookie.valid(KEY, REF, 0));
-        assertFalse(SsoCookie.valid("wrongkey", REF, 0), "wrong key");
-        assertFalse(SsoCookie.valid(KEY, REF, EXP), "expired (now == exp)");
-        assertFalse(SsoCookie.valid(KEY, "not-base64!!", 0), "garbage");
-        assertFalse(SsoCookie.valid(KEY, "", 0), "empty");
-        assertTrue(SsoCookie.valid(KEY, SsoCookie.mint(KEY, USER, EXP), 0), "round-trip");
-    }
-
-    @Test
     void theContractVectorsAreMintedExactly() {
         assertEquals(K2_HEX, HexFormat.of().formatHex(SsoCookie.v2Key(CKEY)));
         assertEquals(V1_OWNER, SsoCookie.mint(CKEY, "owner", CEXP));
@@ -62,48 +48,25 @@ class SsoCookieTest {
     }
 
     @Test
-    void theOwnersV1CookieIsTheOwner() {
-        assertEquals(Optional.of(new SsoCookie.Identity("owner", true, CEXP)),
-                SsoCookie.verify(CKEY, "owner", V1_OWNER, BEFORE));
-        assertEquals(CEXP - 7_776_000L, SsoCookie.verify(CKEY, "owner", V1_OWNER, BEFORE).get().issuedAt());
+    void aClaimIsTheNameAndExpiryWithoutTheSignature() {
+        assertEquals(new SsoCookie.Claim("owner", CEXP), SsoCookie.claim(V1_OWNER, BEFORE));
+        assertEquals(new SsoCookie.Claim("alice", CEXP), SsoCookie.claim(V2_ALICE, BEFORE));
+        // a forged signature still parses: only osmosis-auth can tell, which is why the filter always asks it
+        assertEquals(new SsoCookie.Claim("alice", CEXP), SsoCookie.claim(SsoCookie.mintV2("other-key", "alice", CEXP), BEFORE));
     }
 
     @Test
-    void aGuestsV2CookieIsThatGuestAndNotTheOwner() {
-        assertEquals(Optional.of(new SsoCookie.Identity("alice", false, CEXP)),
-                SsoCookie.verify(CKEY, "owner", V2_ALICE, BEFORE));
-    }
-
-    @Test
-    void aV1SignatureOnAnyoneButTheOwnerIsRefused() {
-        assertEquals(Optional.empty(), SsoCookie.verify(CKEY, "owner", V1_ON_ALICE, BEFORE));
-    }
-
-    @Test
-    void aV2SignatureOnTheOwnersNameIsRefused() {
-        assertEquals(Optional.empty(), SsoCookie.verify(CKEY, "owner", V2_ON_OWNER, BEFORE));
-    }
-
-    @Test
-    void expiredWrongKeyAndGarbageAreRefused() {
-        assertEquals(Optional.empty(), SsoCookie.verify(CKEY, "owner", V1_OWNER, CEXP), "now == exp");
-        assertEquals(Optional.empty(), SsoCookie.verify(CKEY, "owner", V2_ALICE, CEXP + 1), "after exp");
-        assertEquals(Optional.empty(), SsoCookie.verify("other-key", "owner", V1_OWNER, BEFORE));
-        assertEquals(Optional.empty(), SsoCookie.verify("other-key", "owner", V2_ALICE, BEFORE));
-        assertEquals(Optional.empty(), SsoCookie.verify("", "owner", V1_OWNER, BEFORE), "no key configured");
-        assertEquals(Optional.empty(), SsoCookie.verify(CKEY, "", V2_ALICE, BEFORE), "no owner configured");
-        assertEquals(Optional.empty(), SsoCookie.verify(CKEY, "owner", "not-base64!!", BEFORE));
-        assertEquals(Optional.empty(), SsoCookie.verify(CKEY, "owner", "", BEFORE));
-        assertEquals(Optional.empty(), SsoCookie.verify(CKEY, "owner", null, BEFORE));
-        // the owner's name is configurable: with another owner, "owner" is just a guest name
-        assertEquals(Optional.empty(), SsoCookie.verify(CKEY, "admin", V1_OWNER, BEFORE));
-        assertEquals(Optional.of(new SsoCookie.Identity("owner", false, CEXP)),
-                SsoCookie.verify(CKEY, "admin", V2_ON_OWNER, BEFORE));
+    void expiredEmptyAndGarbageClaimNothing() {
+        assertNull(SsoCookie.claim(V1_OWNER, CEXP), "now == exp");
+        assertNull(SsoCookie.claim(V2_ALICE, CEXP + 1), "after exp");
+        assertNull(SsoCookie.claim("not-base64!!", BEFORE));
+        assertNull(SsoCookie.claim("", BEFORE));
+        assertNull(SsoCookie.claim(null, BEFORE));
+        assertNull(SsoCookie.claim(SsoCookie.mintV2(CKEY, "", CEXP), BEFORE), "no name");
     }
 
     @Test
     void aNameWithAColonSplitsOnTheLastTwo() {
-        String c = SsoCookie.mintV2(CKEY, "a:b", CEXP);
-        assertEquals(Optional.of(new SsoCookie.Identity("a:b", false, CEXP)), SsoCookie.verify(CKEY, "owner", c, BEFORE));
+        assertEquals(new SsoCookie.Claim("a:b", CEXP), SsoCookie.claim(SsoCookie.mintV2(CKEY, "a:b", CEXP), BEFORE));
     }
 }

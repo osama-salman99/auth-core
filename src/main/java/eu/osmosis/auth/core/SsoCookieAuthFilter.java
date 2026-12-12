@@ -16,35 +16,19 @@ import org.springframework.security.core.context.SecurityContextHolderStrategy;
 import org.springframework.web.filter.OncePerRequestFilter;
 
 /**
- * Authenticates a request that carries a valid shared {@link SsoCookie}. This is what makes a login
- * on any other service under the same domain count here too, and what lets a login survive an
- * app restart (the self-signed cookie is re-validated with no server-side state).
+ * Authenticates a request that carries the shared {@link SsoCookie}. This is what makes a login on any
+ * other service under the same domain count here too, and what lets a login survive an app restart.
  *
- * <p>The owner's cookie (v1) signs the owner in with every privilege, decided here and now with no
- * network call. Anyone else's (v2) signs them in under their own name; their privileges are asked of
- * osmosis-auth through {@link PrivilegeLookup} when first needed. Without a lookup (the old
- * two-argument constructor) only the owner is let in.
+ * <p>The service holds no signing key: whether the cookie is real, whose it is and whether that is the
+ * owner are all asked of osmosis-auth through {@link PrivilegeLookup} (cached, and an answer already had
+ * keeps counting while osmosis-auth restarts). So changing the key only ever restarts osmosis-auth.
  */
 public class SsoCookieAuthFilter extends OncePerRequestFilter {
 
-    private final String key;
-    private final String ownerUsername;
     private final PrivilegeLookup lookup;
 
-    /**
-     * Signs in the owner only; every other cookie is ignored.
-     *
-     * @deprecated use {@link #SsoCookieAuthFilter(String, String, PrivilegeLookup)} so guests are known too.
-     */
-    @Deprecated(since = "authz")
-    public SsoCookieAuthFilter(String key, String username) {
-        this(key, username, null);
-    }
-
-    /** {@code lookup} may be {@code null}, which lets only the owner in. */
-    public SsoCookieAuthFilter(String key, String ownerUsername, PrivilegeLookup lookup) {
-        this.key = key;
-        this.ownerUsername = ownerUsername;
+    public SsoCookieAuthFilter(PrivilegeLookup lookup) {
+        if (lookup == null) throw new IllegalArgumentException("a PrivilegeLookup is required");
         this.lookup = lookup;
     }
 
@@ -69,12 +53,10 @@ public class SsoCookieAuthFilter extends OncePerRequestFilter {
         long now = Instant.now().getEpochSecond();
         for (Cookie c : req.getCookies()) {
             if (!SsoCookie.NAME.equals(c.getName())) continue;
-            Optional<SsoCookie.Identity> id = SsoCookie.verify(key, ownerUsername, c.getValue(), now);
-            if (id.isEmpty()) continue;
-            if (id.get().owner()) return OsmosisAuthentication.owner(id.get().user(), id.get().exp());
-            if (lookup != null) {
-                return OsmosisAuthentication.guest(id.get().user(), id.get().exp(), c.getValue(), lookup);
-            }
+            Optional<PrivilegeLookup.Check> who = lookup.check(c.getValue(), now);
+            if (who.isEmpty()) continue;
+            if (who.get().owner()) return OsmosisAuthentication.owner(who.get().user(), who.get().exp());
+            return OsmosisAuthentication.guest(who.get().user(), who.get().exp(), c.getValue(), lookup);
         }
         return null;
     }

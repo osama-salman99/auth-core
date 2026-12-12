@@ -34,13 +34,12 @@ import org.springframework.web.servlet.mvc.method.annotation.RequestMappingHandl
  * they hold, and nothing else counts. Each test uses its own guest name, because the wall remembers an
  * answer for 15 seconds and the tests share one running app.
  */
-@SpringBootTest(classes = {TestApp.class, WallControllers.Things.class, WallControllers.Lobby.class},
-        properties = "SSO_SIGNING_KEY=" + WallTest.KEY)
+@SpringBootTest(classes = {TestApp.class, WallControllers.Things.class, WallControllers.Lobby.class})
 @AutoConfigureMockMvc
 class WallTest {
 
     static final String KEY = "wall-test-key";
-    static final FakeAuthServer AUTH = FakeAuthServer.start();
+    static final FakeAuthServer AUTH = FakeAuthServer.start(KEY);
 
     @DynamicPropertySource
     static void lookup(DynamicPropertyRegistry registry) {
@@ -75,7 +74,7 @@ class WallTest {
     }
 
     @Test
-    void theOwnerGetsEverythingWithoutAskingOsmosisAuth() throws Exception {
+    void theOwnerOsmosisAuthVouchesForGetsEverything() throws Exception {
         for (String path : new String[] {"/things", "/things/edit", "/things/either", "/things/any",
                 "/things/open", "/lobby", "/lobby/back-room"}) {
             mvc.perform(api(path, owner())).andExpect(status().isOk());
@@ -86,7 +85,13 @@ class WallTest {
                 .andExpect(status().isOk())
                 .andExpect(header().string("Cache-Control", "no-store"))
                 .andExpect(content().json("{\"user\":\"owner\",\"owner\":true,\"privileges\":[\"*\"]}", JsonCompareMode.STRICT));
-        assertThat(AUTH.hits("owner")).isZero();
+    }
+
+    @Test
+    void aForgedOwnerCookieIsNobody() throws Exception {
+        Cookie forged = new Cookie(SsoCookie.NAME, TestCookies.v1("a-guessed-key", "owner", TestCookies.inAnHour()));
+        mvc.perform(page("/things", forged)).andExpect(status().is3xxRedirection());
+        mvc.perform(api("/osmosis/me", forged)).andExpect(status().is3xxRedirection());
     }
 
     @Test
@@ -161,12 +166,12 @@ class WallTest {
     }
 
     @Test
-    void aCookieOsmosisAuthNoLongerAcceptsIsSignedInWithNothingInsteadOfLooping() throws Exception {
+    void aCookieOsmosisAuthNoLongerAcceptsIsSentToSignIn() throws Exception {
+        // osmosis-auth refuses the same cookie on its own page, so the sign-in form shows: no loop.
         AUTH.unauthorized("frank");
         mvc.perform(page("/things", guest("frank")))
-                .andExpect(status().isForbidden())
-                .andExpect(header().doesNotExist("Location"))
-                .andExpect(content().string(containsString("Ask the owner for access.")));
+                .andExpect(status().is3xxRedirection())
+                .andExpect(header().string("Location", startsWith("https://auth.example.test/?next=")));
     }
 
     @Test
@@ -188,7 +193,6 @@ class WallTest {
                 .andExpect(status().is3xxRedirection())
                 .andExpect(header().string("Location", startsWith("https://auth.example.test/?next=")));
         mvc.perform(api("/things/whoami", forged)).andExpect(status().is3xxRedirection());
-        assertThat(AUTH.hits("mallory")).isZero();
     }
 
     @Test
@@ -196,15 +200,15 @@ class WallTest {
         Cookie forged = guest("owner");
         mvc.perform(api("/things", forged)).andExpect(status().is3xxRedirection());
         mvc.perform(api("/osmosis/me", forged)).andExpect(status().is3xxRedirection());
-        assertThat(AUTH.hits("owner")).isZero();
     }
 
     @Test
-    void aPublicEndpointNeverAsksAboutTheGuest() throws Exception {
+    void publicEndpointsOpenWhateverOsmosisAuthSaysAndOneAnswerIsShared() throws Exception {
+        AUTH.unauthorized("gil");
+        mvc.perform(api("/things/open", guest("gil"))).andExpect(status().isOk());
         AUTH.grant("gina", "test:view");
         mvc.perform(api("/things/open", guest("gina"))).andExpect(status().isOk());
         mvc.perform(api("/lobby", guest("gina"))).andExpect(status().isOk());
-        assertThat(AUTH.hits("gina")).isZero();
         mvc.perform(api("/things", guest("gina"))).andExpect(status().isOk());
         assertThat(AUTH.hits("gina")).isEqualTo(1);
     }

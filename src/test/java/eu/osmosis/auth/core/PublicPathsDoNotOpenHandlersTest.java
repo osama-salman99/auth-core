@@ -11,6 +11,9 @@ import jakarta.servlet.http.Cookie;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.junit.jupiter.api.AfterAll;
+import org.springframework.test.context.DynamicPropertyRegistry;
+import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.test.web.servlet.MockMvc;
 
@@ -20,11 +23,23 @@ import org.springframework.test.web.servlet.MockMvc;
  * method that asks for a privilege still needs it, whatever pattern covers its URL.
  */
 @SpringBootTest(classes = {TestApp.class, WallControllers.Things.class, WallControllers.Lobby.class},
-        properties = {"SSO_SIGNING_KEY=" + PublicPathsDoNotOpenHandlersTest.KEY, "osmosis.auth.public-paths=/**"})
+        properties = "osmosis.auth.public-paths=/**")
 @AutoConfigureMockMvc
 class PublicPathsDoNotOpenHandlersTest {
 
     static final String KEY = "public-paths-key";
+
+    static final FakeAuthServer AUTH = FakeAuthServer.start(KEY);
+
+    @DynamicPropertySource
+    static void lookup(DynamicPropertyRegistry registry) {
+        registry.add("osmosis.auth.lookup-url", AUTH::url);
+    }
+
+    @AfterAll
+    static void stop() {
+        AUTH.close();
+    }
 
     @Autowired private MockMvc mvc;
 

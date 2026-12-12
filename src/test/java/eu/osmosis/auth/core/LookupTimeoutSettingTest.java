@@ -15,7 +15,7 @@ import org.springframework.test.context.DynamicPropertySource;
  * build server the 1.5 s a lookup gets in production once ran out, and the guest in the test got nothing.
  */
 @SpringBootTest(classes = TestApp.class,
-        properties = {"SSO_SIGNING_KEY=" + LookupTimeoutSettingTest.KEY, "osmosis.auth.lookup-timeout=6s"})
+        properties = "osmosis.auth.lookup-timeout=6s")
 class LookupTimeoutSettingTest {
 
     static final String KEY = "timeout-test-key";

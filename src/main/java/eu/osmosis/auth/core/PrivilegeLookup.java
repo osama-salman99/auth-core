@@ -12,6 +12,7 @@ import java.util.HexFormat;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
@@ -24,14 +25,17 @@ import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
 /**
- * Asks osmosis-auth which privileges a signed-in guest holds ({@code GET /api/me} on the loopback-only
- * listener, with only the {@code osmosis_sso} cookie forwarded). The owner never comes here: owner
- * access is decided from the cookie alone, so it can never depend on this call.
+ * Asks osmosis-auth who a login cookie belongs to ({@code GET /api/me} on the loopback-only listener,
+ * with only the {@code osmosis_sso} cookie forwarded): whether it is real, the user's name, whether that
+ * is the owner, and what a guest holds. The service itself holds no signing key, so this is the only
+ * way it knows anyone.
  *
  * <p>Answers are cached per cookie (keyed by its SHA-256, never the cookie itself): a 200 or a 401 is
  * reused for 15 seconds. When osmosis-auth cannot be reached, answers 5xx or is too slow, the last 200
- * answer is reused for up to 5 minutes; with nothing to reuse the guest has no privileges. Nothing is
- * kept past the cookie's own expiry, and the cache holds at most {@value #MAX_ENTRIES} cookies.
+ * answer is reused: the owner's until the cookie runs out (so a restart of osmosis-auth never locks the
+ * owner out of a page already open), a guest's for up to 5 minutes. With nothing to reuse nobody is
+ * signed in. Nothing is kept past the cookie's own expiry, and the cache holds at most
+ * {@value #MAX_ENTRIES} cookies.
  */
 public final class PrivilegeLookup {
 
@@ -91,8 +95,23 @@ public final class PrivilegeLookup {
                 .build();
     }
 
-    /** One answer from osmosis-auth: a 200 (privileges as given) or a 401 (none). */
-    private record Answer(boolean ok200, Set<String> privileges) {}
+    /** One answer from osmosis-auth: a 200 (who, and privileges as given) or a 401 (nobody). */
+    private record Answer(boolean ok200, boolean owner, Set<String> privileges) {}
+
+    /** Who a cookie belongs to, as osmosis-auth said: the name, whether that is the owner, and when it runs out. */
+    public record Check(String user, boolean owner, long exp) {}
+
+    /**
+     * Who {@code cookie} belongs to, or empty when nobody is signed in by it (it does not parse, has run out,
+     * osmosis-auth refuses it, or osmosis-auth is away with no earlier answer to reuse). Never throws.
+     */
+    public Optional<Check> check(String cookie, long nowEpochSeconds) {
+        SsoCookie.Claim claim = SsoCookie.claim(cookie, nowEpochSeconds);
+        if (claim == null) return Optional.empty();
+        Answer a = answer(cookie, claim.user(), claim.exp());
+        if (a == null || !a.ok200) return Optional.empty();
+        return Optional.of(new Check(claim.user(), a.owner, claim.exp()));
+    }
 
     private record Entry(Answer answer, long fetchedAt, long expiresAtMillis) {}
 
@@ -101,15 +120,21 @@ public final class PrivilegeLookup {
      * an answer about anyone else counts as no privileges. Never throws, never returns {@code *}.
      */
     public Set<String> privileges(String cookie, String user, long cookieExpEpochSeconds) {
+        Answer a = answer(cookie, user, cookieExpEpochSeconds);
+        return a == null ? Set.of() : a.privileges;
+    }
+
+    /** The answer to use for this cookie right now (fresh, cached or reused while osmosis-auth is away), or null. */
+    private Answer answer(String cookie, String user, long cookieExpEpochSeconds) {
         long now = clock.getAsLong();
         long expiresAt = cookieExpEpochSeconds * 1000;
-        if (cookie == null) return Set.of();
+        if (cookie == null) return null;
         String key = sha256(cookie);
         if (now >= expiresAt) {
             synchronized (cache) {
                 cache.remove(key);
             }
-            return Set.of();
+            return null;
         }
         Entry last;
         synchronized (cache) {
@@ -119,7 +144,7 @@ public final class PrivilegeLookup {
                 last = null;
             }
         }
-        if (last != null && now - last.fetchedAt < FRESH_MILLIS) return last.answer.privileges;
+        if (last != null && now - last.fetchedAt < FRESH_MILLIS) return last.answer;
 
         Answer fresh = fetchShared(key, cookie, user);
         if (fresh != null) {
@@ -127,12 +152,14 @@ public final class PrivilegeLookup {
                 cache.values().removeIf(e -> now >= e.expiresAtMillis); // nothing outlives its cookie
                 cache.put(key, new Entry(fresh, now, expiresAt));
             }
-            return fresh.privileges;
+            return fresh;
         }
-        if (last != null && last.answer.ok200 && now - last.fetchedAt <= STALE_LIMIT_MILLIS) {
-            return last.answer.privileges;
+        // osmosis-auth is away: the owner's last yes holds until the cookie runs out (the entry never outlives
+        // it), a guest's for STALE_LIMIT_MILLIS.
+        if (last != null && last.answer.ok200 && (last.answer.owner || now - last.fetchedAt <= STALE_LIMIT_MILLIS)) {
+            return last.answer;
         }
-        return Set.of();
+        return null;
     }
 
     int cachedEntries() {
@@ -190,7 +217,7 @@ public final class PrivilegeLookup {
             return null;
         }
         int status = response.statusCode();
-        if (status == 401) return new Answer(false, Set.of());
+        if (status == 401) return new Answer(false, false, Set.of());
         if (status != 200) {
             log.warn("Privilege lookup at {} answered {}; falling back to the last answer if there is one",
                     url, status);
@@ -200,8 +227,8 @@ public final class PrivilegeLookup {
             JsonNode body = JSON.readTree(response.body());
             JsonNode named = body.path("user");
             if (!named.isString() || !named.stringValue().equals(user)) {
-                log.warn("Privilege lookup answered for a different user than the cookie names; no privileges");
-                return new Answer(false, Set.of());
+                log.warn("Privilege lookup answered for a different user than the cookie names; not signed in");
+                return new Answer(false, false, Set.of());
             }
             Set<String> held = new LinkedHashSet<>();
             JsonNode list = body.path("privileges");
@@ -211,7 +238,8 @@ public final class PrivilegeLookup {
                     if (p.isString() && HELD.matcher(p.stringValue()).matches()) held.add(p.stringValue());
                 }
             }
-            return new Answer(true, Collections.unmodifiableSet(held));
+            boolean owner = body.path("owner").isBoolean() && body.path("owner").booleanValue();
+            return new Answer(true, owner, Collections.unmodifiableSet(held));
         } catch (RuntimeException e) {
             log.warn("Privilege lookup at {} sent an answer that is not the expected JSON", url);
             return null;

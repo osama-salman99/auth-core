@@ -23,7 +23,7 @@ class EndpointGuardTest {
         SpringApplication app = new SpringApplication(GuardApps.sources(controllers));
         app.setRegisterShutdownHook(false);
         app.setBannerMode(Banner.Mode.OFF);
-        List<String> args = new ArrayList<>(List.of("--server.port=0", "--SSO_SIGNING_KEY=guard-test-key"));
+        List<String> args = new ArrayList<>(List.of("--server.port=0"));
         args.addAll(extraArgs);
         Throwable failure = null;
         try (ConfigurableApplicationContext ignored = app.run(args.toArray(String[]::new))) {
@@ -109,12 +109,6 @@ class EndpointGuardTest {
     void aMissingDomainStopsTheStart() {
         assertThat(refusal(List.of("--osmosis.auth.domain="), GuardApps.GOOD).getMessage())
                 .contains("osmosis.auth.domain is not set");
-    }
-
-    @Test
-    void aMissingOwnerStopsTheStart() {
-        assertThat(refusal(List.of("--osmosis.auth.username="), GuardApps.GOOD).getMessage())
-                .contains("osmosis.auth.username is not set");
     }
 
     @Test

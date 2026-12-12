@@ -4,15 +4,14 @@ import java.nio.charset.StandardCharsets;
 import java.util.Base64;
 import java.util.HexFormat;
 import java.util.Locale;
-import java.util.Optional;
 import javax.crypto.Mac;
 import javax.crypto.spec.SecretKeySpec;
 
 /**
  * The shared single-sign-on cookie for every service under one domain ({@code osmosis.auth.domain}).
- * The wire format is mirrored, byte for byte, in osmosis-auth (the login service, which mints it) and
- * in every service written in another language, so a cookie minted by any of them validates in all
- * of them:
+ * Only osmosis-auth (the login service) holds the key, mints the cookie and checks its signature; every
+ * other service asks osmosis-auth through {@link PrivilegeLookup} and reads nothing here but the name and
+ * expiry ({@link #claim}). The format, kept here for tests and as the record of what osmosis-auth does:
  *
  * <pre>
  *   value = base64url( "&lt;user&gt;:&lt;exp&gt;:&lt;sig&gt;" )
@@ -21,17 +20,13 @@ import javax.crypto.spec.SecretKeySpec;
  *                         sig = lowercase-hex HMAC-SHA256( key = k2, msg = "&lt;user&gt;:&lt;exp&gt;" )
  * </pre>
  *
- * A v1 signature counts only on the owner's name and a v2 signature only on any other name, so a
- * service that has not been upgraded (it computes v1 only) stays owner-only by itself: it rejects every
- * v2 cookie. {@link #verify} is the check that knows both; {@link #valid} is the old v1-only check.
+ * A v1 signature counts only on the owner's name and a v2 signature only on any other name.
  *
- * The key is {@code SSO_SIGNING_KEY} — a dedicated random secret shared by the login service and
- * every service (see {@link SsoSecurityConfig}), NOT the admin password hash. It is deliberately separate
- * so the crackable bcrypt hash never signs a bearer token; rotating {@code SSO_SIGNING_KEY}
- * (not changing the password) is what invalidates every outstanding cookie (a global logout).
+ * The key is {@code SSO_SIGNING_KEY}, a dedicated random secret that only osmosis-auth holds, NOT the
+ * admin password hash. Rotating it (a restart of osmosis-auth alone) invalidates every outstanding cookie.
  *
- * <p>{@code SsoCookieTest} pins a cross-language interop vector. If that test breaks, single
- * sign-on breaks everywhere — do not "fix" it by updating the expected string.
+ * <p>{@code SsoCookieTest} pins osmosis-auth's interop vector, so a test that mints cookies here makes the
+ * same ones osmosis-auth does.
  */
 public final class SsoCookie {
 
@@ -66,14 +61,6 @@ public final class SsoCookie {
     public static boolean isHostOnly(String domain) {
         String d = siteDomain(domain);
         return !d.contains(".") || d.contains(":") || d.matches("[0-9.]+");
-    }
-
-    /** Who a valid cookie belongs to, whether that is the owner, and when it runs out (epoch seconds). */
-    public record Identity(String user, boolean owner, long exp) {
-        /** When the cookie was issued: cookies always live {@link #MAX_AGE_SECONDS}, so it is derived. */
-        public long issuedAt() {
-            return exp - MAX_AGE_SECONDS;
-        }
     }
 
     private static final String V2_LABEL = "osmosis-sso-users-v2";
@@ -119,34 +106,17 @@ public final class SsoCookie {
         return Base64.getUrlEncoder().encodeToString(raw.getBytes(StandardCharsets.UTF_8));
     }
 
-    /**
-     * Checks a cookie against both formats: a v1 signature is accepted only on {@code ownerUsername}, a
-     * v2 signature only on any other name, and either only while {@code exp > now}. Anything else —
-     * a v1 cookie on a guest's name, a v2 cookie on the owner's — is empty, exactly like a forged one.
-     */
-    public static Optional<Identity> verify(String key, String ownerUsername, String cookie, long now) {
-        if (key == null || key.isEmpty() || ownerUsername == null || ownerUsername.isEmpty()) {
-            return Optional.empty();
-        }
-        Parts p = parse(cookie);
-        if (p == null || p.exp <= now || p.user.isEmpty()) return Optional.empty();
-        boolean owner = p.user.equals(ownerUsername);
-        String expected = owner ? sign(key, p.payload) : signV2(key, p.payload);
-        if (!constantTimeEquals(p.sig, expected)) return Optional.empty();
-        return Optional.of(new Identity(p.user, owner, p.exp));
-    }
+    /** The name and expiry a cookie claims, read without checking its signature (osmosis-auth does that). */
+    public record Claim(String user, long exp) {}
 
     /**
-     * The old check: a v1 signature on any name. It cannot tell the owner from anyone else, so it is
-     * kept only for callers that have not moved to {@link #verify}.
-     *
-     * @deprecated says nothing about whose cookie it is; use {@link #verify}, which also knows v2 cookies.
+     * What {@code cookie} claims, or null when it does not parse, names nobody or has run out at {@code now}.
+     * Says nothing about whether the cookie is real: only {@link PrivilegeLookup} (osmosis-auth) can.
      */
-    @Deprecated(since = "authz")
-    public static boolean valid(String key, String cookie, long now) {
-        if (key == null || key.isEmpty()) return false;
+    public static Claim claim(String cookie, long now) {
         Parts p = parse(cookie);
-        return p != null && constantTimeEquals(p.sig, sign(key, p.payload)) && p.exp > now;
+        if (p == null || p.exp <= now || p.user.isEmpty()) return null;
+        return new Claim(p.user, p.exp);
     }
 
     private record Parts(String user, long exp, String payload, String sig) {}
@@ -170,14 +140,5 @@ public final class SsoCookie {
         } catch (NumberFormatException e) {
             return null;
         }
-    }
-
-    private static boolean constantTimeEquals(String a, String b) {
-        byte[] x = a.getBytes(StandardCharsets.UTF_8);
-        byte[] y = b.getBytes(StandardCharsets.UTF_8);
-        if (x.length != y.length) return false;
-        int r = 0;
-        for (int i = 0; i < x.length; i++) r |= x[i] ^ y[i];
-        return r == 0;
     }
 }

@@ -27,7 +27,7 @@ is what mints the cookie.
 Vendor it as a git submodule and include it as a Gradle subproject:
 
 ```bash
-git submodule add https://github.com/osama-salman99/auth-core auth-core
+git submodule add https://github.com/<owner>/auth-core auth-core
 ```
 
 ```gradle
@@ -39,6 +39,19 @@ implementation project(':auth-core')
 ```
 
 The consuming build supplies the `io.spring.dependency-management` plugin version.
+
+## Building it
+
+auth-core is a library, not a service: there is nothing to start. To build it and run its tests on
+its own you need Java 25 (Gradle fetches the rest through the wrapper):
+
+```bash
+git clone https://github.com/<owner>/auth-core
+cd auth-core
+./gradlew clean build --parallel
+```
+
+It is built against Spring Boot 4.2.0.
 
 ## What a service must do
 
@@ -176,3 +189,6 @@ mapped there — it only accepts the form POST — so pointing this at `…/logi
 instead of a login form. That is a bug a service actually shipped. The value is
 normalised to end in `/`, and `SsoRedirectSchemeTest` pins the shape of the URL the wall builds.
 
+## Licence
+
+Apache License 2.0, see LICENSE.

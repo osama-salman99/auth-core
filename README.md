@@ -104,21 +104,22 @@ for the owner), never cached; it needs any privilege of this service, so a page 
 * Signed in, holding something here but not this: a plain 403 (`{"error":"forbidden"}` for an API).
 * `osmosis.auth.app-name` sets the name on the page; unset, it is the service name in words.
 
-### Guests and the lookup
+### The lookup
 
-A guest's privileges come from `GET http://127.0.0.1:8209/api/me` (`osmosis.auth.lookup-url`), the
-loopback listener of osmosis-auth, with only the `osmosis_sso` cookie forwarded.
+Every cookie, the owner's included, is checked with `GET http://127.0.0.1:8209/api/me`
+(`osmosis.auth.lookup-url`), the loopback listener of osmosis-auth, with only the `osmosis_sso` cookie forwarded.
 
 * Gives up after 0.5 s to connect and 1.5 s in all.
 * An answer, a refusal (401) included, is reused for **15 seconds**. A revoked guest loses access
   within that time.
-* If osmosis-auth fails or is slow, the last good answer is used if it is at most **5 minutes** old.
-  With nothing to fall back on, the guest holds nothing.
+* If osmosis-auth fails or is slow, the last good answer is used: the owner's until the cookie runs out,
+  a guest's if it is at most **5 minutes** old. With nothing to fall back on, the person is treated as
+  not signed in.
 * At most 1000 cookies are remembered, keyed by a hash of the cookie, and none past its expiry.
   The cookie itself is never logged.
-* **The owner never depends on it**: with osmosis-auth down the owner gets in as usual.
-* A cookie osmosis-auth no longer accepts (401) leaves the person signed in holding nothing, so they
-  see the "no access" page rather than bouncing between the app and the login.
+* A cookie osmosis-auth refuses (401: signed out, expired, or the account removed) counts as not signed
+  in, so a browser goes to the login. A guest who is still signed in but holds nothing here sees the
+  "no access" page instead.
 
 ### Long streams
 

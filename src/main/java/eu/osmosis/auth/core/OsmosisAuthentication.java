@@ -39,8 +39,13 @@ public final class OsmosisAuthentication implements Authentication {
         this.lookup = lookup;
     }
 
+    /** An owner with no cookie kept: every privilege on this request, but {@link AccessRecheck} cannot ask again. */
     static OsmosisAuthentication owner(String user, long exp) {
         return new OsmosisAuthentication(user, true, exp, null, null);
+    }
+
+    static OsmosisAuthentication owner(String user, long exp, String cookie, PrivilegeLookup lookup) {
+        return new OsmosisAuthentication(user, true, exp, cookie, lookup);
     }
 
     static OsmosisAuthentication guest(String user, long exp, String cookie, PrivilegeLookup lookup) {

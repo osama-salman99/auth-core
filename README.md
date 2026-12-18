@@ -143,8 +143,9 @@ open must ask again every so often and close itself when the answer is no:
 if (!accessRecheck.stillHas(auth, "notes:view")) emitter.complete();
 ```
 
-`AccessRecheck.stillHas(auth, privilege)` is false once the cookie has expired, and for a guest it
-asks the lookup again (so a revocation shows within 15 s). Keep the `Authentication` from the request
+`AccessRecheck.stillHas(auth, privilege)` is false once the cookie has expired, and it asks the lookup
+again for everyone, the owner included (so a revocation or a sign-out shows within 15 s; while the
+sign-in service is unreachable the lookup's last yes is reused, as for requests). Keep the `Authentication` from the request
 that opened the stream; the background thread sending the events has none of its own.
 
 ### The start-up check

@@ -55,7 +55,9 @@ public class SsoCookieAuthFilter extends OncePerRequestFilter {
             if (!SsoCookie.NAME.equals(c.getName())) continue;
             Optional<PrivilegeLookup.Check> who = lookup.check(c.getValue(), now);
             if (who.isEmpty()) continue;
-            if (who.get().owner()) return OsmosisAuthentication.owner(who.get().user(), who.get().exp());
+            if (who.get().owner()) {
+                return OsmosisAuthentication.owner(who.get().user(), who.get().exp(), c.getValue(), lookup);
+            }
             return OsmosisAuthentication.guest(who.get().user(), who.get().exp(), c.getValue(), lookup);
         }
         return null;

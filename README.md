@@ -51,7 +51,7 @@ cd auth-core
 ./gradlew clean build --parallel
 ```
 
-It is built against Spring Boot 4.2.0.
+It is built against Spring Boot 4.2.1.
 
 ## What a service must do
 
